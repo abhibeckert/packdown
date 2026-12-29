@@ -13,6 +13,8 @@
 - PackdownWeb links into WASI executables using JavaScriptKit. Native applications should import PackdownCore or the future PackdownUI product without pulling in browser code.
 - Keep app-specific configuration and integrations outside the library. Expose ordinary APIs/adapters for theme settings, host runtime, storage, rendering policy and optional extensions; do not add knowledge of host applications to the core.
 - Evaluate mature Markdown parsers for the agreed dialect and actual WASI/native portability before adopting them. Keep the dependency graph minimal and the parser safe for untrusted input.
+- Future PackdownJS is a minimal standalone JavaScript renderer, not an editor or WASM wrapper. It must have no runtime dependencies and must not take on host-specific responsibilities such as fetching an API response.
+- Maintain shared rendering fixtures for PackdownCore and PackdownJS. Compare their exact HTML output under equivalent policies, including escaping, URL validation, Unicode, whitespace, unsupported syntax and optional extensions. Treat a rendering discrepancy as a bug, not a separate dialect.
 
 ## Document integrity and security
 
@@ -34,4 +36,5 @@
 - Test each change through the real entry point, not only mocked component logic. Include native parser unit tests and real browser integration tests as those products are introduced.
 - Test the core on macOS, Linux and WASI; test platform-specific UI products on their supported platforms. Do not claim platform support without verification.
 - Benchmark representative documents, memory use and WASM size/startup separately from ordinary unit tests. Repeat performance measurements when changes are likely to materially affect performance, not on every small edit.
+- When PackdownJS is implemented, track minified and compressed download size, cold startup and rendering throughput with representative documents. Keep its renderer as small and fast as practical without compromising output parity or safety.
 - Run relevant checks before handing back changes and the full applicable suite before a requested commit; report any unverified paths or failures.

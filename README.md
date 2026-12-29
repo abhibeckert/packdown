@@ -1,4 +1,4 @@
-# Packdown
+# ![](packdown.svg) Packdown
 
 A fast, lightweight Markdown toolkit written in Swift, distributed with Swift Package Manager, for native apps, browsers and servers.
 
@@ -18,6 +18,8 @@ One SwiftPM package will expose independent library products:
 
 Native servers import the core directly. Both editors depend on the core, not on each other. A standalone browser example and loader can be provided for websites without an existing Swift/WASM runtime.
 
+**PackdownJS** (future) is a separate, standalone JavaScript renderer for client-side Markdown-to-HTML rendering in the browser. It is intended for sites that need rendered Markdown but not an editor or a Swift/WASM runtime. For example, a WordPress plugin could render show descriptions fetched from an API locally in the browser. It has no runtime dependencies, prioritises the smallest practical script and fastest rendering, and must produce identical HTML to PackdownCore for the same Markdown and rendering policy. Both renderers use a common fixture corpus and automated parity tests. The higher-level editor and Swift runtime are not part of its bundle.
+
 ## Principles
 
 - Markdown remains the canonical representation, not HTML or an application-specific JSON document. Preserve untouched source exactly and minimise changes outside the edited region.
@@ -33,4 +35,4 @@ Paragraphs and line breaks; headings; bold, italic and strikethrough; lists and 
 
 ## Visual identity
 
-The Packdown logo will follow the public-domain [Markdown Mark](https://github.com/dcurtis/markdown-mark): the same rounded rectangular outline and down arrow, with a **P** replacing the **M**. Use scalable vector artwork. No logo asset has been created yet.
+The Packdown logo follows the public-domain [Markdown Mark](https://github.com/dcurtis/markdown-mark): the same rounded rectangular outline and down arrow, with an outlined Gill Sans Bold **P** replacing the **M**. The scalable artwork is in [packdown.svg](packdown.svg), with a nominal size of 39 × 24 pixels for the README heading.
