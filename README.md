@@ -25,4 +25,4 @@ The Swift components are independent products in one SwiftPM package.
 
 Planning. The working prototype has not yet been moved into this repository.
 
-*Logo adapted from the public-domain [Markdown Mark](https://github.com/dcurtis/markdown-mark).*
+Licensed under [Zero-Clause BSD (0BSD)](LICENSE). *Logo adapted from the public-domain [Markdown Mark](https://github.com/dcurtis/markdown-mark).*
