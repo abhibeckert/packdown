@@ -3,16 +3,18 @@
 public enum MarkdownHTMLRenderer {
     public static func render(_ source: String) -> String {
         let first = stream(source, writer: Writer())
-        guard first.hasReferences, !first.definitions.isEmpty else { return first.output }
+        guard first.needsResolution else { return first.output }
         // A second consumer pass is needed only for documents containing both
         // references and definitions. The syntax parser itself is still local.
-        return stream(source, writer: Writer(definitions: first.definitions, resolving: true)).finished()
+        return stream(source, writer: Writer(definitions: first.definitions, linkDefinitions: first.linkDefinitions, resolving: true)).finished()
     }
 
     /// Editor-only HTML keeps footnotes as opaque, hidden source markers.
     /// Do not expose this representation to a document's ordinary renderer.
     public static func renderForEditing(_ source: String) -> String {
-        stream(source, writer: Writer(editing: true)).output
+        let first = stream(source, writer: Writer(editing: true))
+        guard first.hasLinkReferences, !first.linkDefinitions.isEmpty else { return first.output }
+        return stream(source, writer: Writer(linkDefinitions: first.linkDefinitions, resolving: true, editing: true)).output
     }
 
     private static func stream(_ source: String, writer initial: Writer) -> Writer {
@@ -33,6 +35,12 @@ public enum MarkdownHTMLRenderer {
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough: formats.apply(event.kind)
             case .beginLink(let destination, let title): writer.beginLink(destination, title: title)
             case .endLink: writer.endLink()
+            case .beginReferenceLink(let id, let suffix, let raw): writer.beginReference(id, suffix: suffix, rawLabel: raw, style: formats.style)
+            case .endReferenceLink: writer.endReference(style: formats.style)
+            case .referenceImage(let id, let suffix, let raw, let alt, _):
+                writer.append(.referenceImage(identifier: id, suffix: suffix, rawLabel: raw, alt: alt, style: formats.style))
+            case .referenceDefinition(let id, let link):
+                writer.defineReference(id, link: link, source: writer.editing ? String(source[event.range]) : "")
             case .beginTable(let header, let alignments): writer.beginTable(header: header, alignments: alignments)
             case .beginTableRow: writer.beginTableRow()
             case .beginTableCell: break
@@ -62,8 +70,8 @@ public enum MarkdownHTMLRenderer {
     public static func render(_ document: MarkdownDocument) -> String {
         var writer = Writer()
         for block in document.blocks { writer.render(block) }
-        guard writer.hasReferences, !writer.definitions.isEmpty else { return writer.output }
-        writer = Writer(definitions: writer.definitions, resolving: true)
+        guard writer.needsResolution else { return writer.output }
+        writer = Writer(definitions: writer.definitions, linkDefinitions: writer.linkDefinitions, resolving: true)
         for block in document.blocks { writer.render(block) }
         return writer.finished()
     }
@@ -88,6 +96,10 @@ public enum MarkdownHTMLRenderer {
 
     private struct Writer {
         var definitions: [String: String] = [:]
+        var linkDefinitions: [String: MarkdownLinkDefinition] = [:]
+        var hasLinkReferences = false
+        private var reference: (suffix: String, resolved: Bool, opaque: Bool)?
+        var needsResolution: Bool { (hasReferences && !definitions.isEmpty) || (hasLinkReferences && !linkDefinitions.isEmpty) }
         var resolving = false
         var editing = false
         var hasReferences = false
@@ -101,10 +113,70 @@ public enum MarkdownHTMLRenderer {
         var table: (header: Bool, alignments: [MarkdownTableAlignment], html: String, row: Int, column: Int)?
         var lists: [ListFrame] = []
 
-        init(definitions: [String: String] = [:], resolving: Bool = false, editing: Bool = false) {
+        init(definitions: [String: String] = [:], linkDefinitions: [String: MarkdownLinkDefinition] = [:], resolving: Bool = false, editing: Bool = false) {
             self.definitions = definitions
+            self.linkDefinitions = linkDefinitions
             self.resolving = resolving
             self.editing = editing
+        }
+
+        mutating func defineReference(_ id: String, link: MarkdownLinkDefinition, source: String) {
+            let key = MarkdownReferenceSyntax.key(id)
+            if linkDefinitions[key] == nil { linkDefinitions[key] = link }
+            if editing {
+                addBlock(RenderedBlock(html: "<div hidden contenteditable=\"false\" data-packdown-link-definition=\"" + Self.escaped(source) + "\"></div>", paragraph: false))
+            }
+        }
+
+        func referenceAttributes(_ id: String, suffix: String, link: MarkdownLinkDefinition, rawLabel: String? = nil, style: MarkdownStyle = []) -> String {
+            guard editing else { return "" }
+            var attributes = " data-packdown-reference-id=\"" + Self.escaped(id) + "\" data-packdown-reference-suffix=\"" + Self.escaped(suffix) + "\" data-packdown-reference-url=\"" + Self.escaped(link.destination) + "\""
+            if let rawLabel { attributes += " data-packdown-reference-label=\"" + Self.escaped(rawLabel) + "\"" }
+            if !style.isEmpty { attributes += " data-packdown-reference-style=\"\(style.rawValue)\"" }
+            return attributes
+        }
+
+        mutating func beginReference(_ id: String, suffix: String, rawLabel: String, style: MarkdownStyle) {
+            hasLinkReferences = true
+            let key = MarkdownReferenceSyntax.key(id)
+            if resolving, let link = linkDefinitions[key], MarkdownURL.isSafe(link.destination) {
+                beginLink(link.destination, title: link.title, attributes: referenceAttributes(id, suffix: suffix, link: link, style: style))
+                reference = (suffix, true, false)
+            } else {
+                // Explicit missing references stay opaque in rich mode. A
+                // shortcut with no definition is ordinary editable bracket text.
+                let opaque = editing && !suffix.isEmpty
+                if opaque {
+                    closeFormats()
+                    content += "<span contenteditable=\"false\" data-packdown-unresolved-reference=\"" + Self.escaped("[" + rawLabel + "]" + suffix) + "\" data-packdown-reference-style=\"\(style.rawValue)\">"
+                }
+                append(.text("[", style: style))
+                reference = (suffix, false, opaque)
+            }
+        }
+
+        mutating func endReference(style: MarkdownStyle) {
+            guard let active = reference else { return }
+            if active.resolved { endLink() }
+            else {
+                append(.text("]" + active.suffix, style: style))
+                if active.opaque { closeFormats(); content += "</span>" }
+            }
+            reference = nil
+        }
+
+        mutating func referenceImage(_ id: String, suffix: String, rawLabel: String, alt: String, style: MarkdownStyle) {
+            hasLinkReferences = true
+            if resolving, let link = linkDefinitions[MarkdownReferenceSyntax.key(id)], MarkdownURL.isSafeImage(link.destination) {
+                content += "<img src=\"" + Self.escaped(link.destination) + "\" alt=\"" + Self.escaped(alt) + "\""
+                if let title = link.title { content += " title=\"" + Self.escaped(title) + "\"" }
+                content += referenceAttributes(id, suffix: suffix, link: link, rawLabel: rawLabel) + ">"
+            } else {
+                let raw = "![" + rawLabel + "]" + suffix
+                if editing && !suffix.isEmpty {
+                    content += "<span contenteditable=\"false\" data-packdown-unresolved-reference=\"" + Self.escaped(raw) + "\">" + Self.escaped(raw) + "</span>"
+                } else { content += Self.escaped(raw) }
+            }
         }
 
         mutating func defineFootnote(label: String, body: String, source: String) {
@@ -148,7 +220,7 @@ public enum MarkdownHTMLRenderer {
             var html = output + (output.isEmpty ? "" : "\n") + "<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n"
             for (index, key) in noteOrder.enumerated() {
                 let number = index + 1
-                let body = MarkdownHTMLRenderer.stream(definitions[key] ?? "", writer: Writer()).output
+                let body = MarkdownHTMLRenderer.stream(definitions[key] ?? "", writer: Writer(linkDefinitions: linkDefinitions, resolving: true)).output
                 var backlinks = ""
                 for occurrence in 1...(counts[key] ?? 1) {
                     if !backlinks.isEmpty { backlinks += " " }
@@ -190,6 +262,8 @@ public enum MarkdownHTMLRenderer {
                     endTableRow()
                 }
                 endTable()
+            } else if case .referenceDefinition(let id, let link, let source) = block.kind {
+                defineReference(id, link: link, source: source)
             } else if case .footnoteDefinition(let label, let body, let source) = block.kind {
                 defineFootnote(label: label, body: body, source: source)
             } else if case .codeBlock(let language, let text) = block.kind {
@@ -342,7 +416,7 @@ public enum MarkdownHTMLRenderer {
                 content = String(content.drop(while: { $0 == " " || $0 == "\t" }).reversed()
                     .drop(while: { $0 == " " || $0 == "\t" }).reversed())
                 addBlock(RenderedBlock(html: "<" + tag + ">" + content + "</" + tag + ">", paragraph: false))
-            case .list, .blockquote, .thematicBreak, .codeBlock, .table, .footnoteDefinition: break
+            case .list, .blockquote, .thematicBreak, .codeBlock, .table, .footnoteDefinition, .referenceDefinition: break
             }
             content = ""
         }
@@ -351,11 +425,11 @@ public enum MarkdownHTMLRenderer {
             content += nesting.transition(to: [], open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
         }
 
-        mutating func beginLink(_ destination: String, title: String?) {
+        mutating func beginLink(_ destination: String, title: String?, attributes: String = "") {
             closeFormats()
             content += "<a href=\"" + Self.escaped(destination) + "\""
             if let title { content += " title=\"" + Self.escaped(title) + "\"" }
-            content += ">"
+            content += attributes + ">"
         }
 
         mutating func endLink() {
@@ -394,7 +468,9 @@ public enum MarkdownHTMLRenderer {
         }
 
         mutating func append(_ inline: MarkdownInline) {
-            if case .link = inline {} else {
+            switch inline {
+            case .link, .referenceLink: break
+            default:
                 content += nesting.transition(to: inline.style, open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
             }
             switch inline {
@@ -416,6 +492,12 @@ public enum MarkdownHTMLRenderer {
                 } else { Self.appendEscaped(alt, to: &content) }
             case .code(let value, _): content += "<code>" + Self.escaped(value) + "</code>"
             case .footnoteReference(let label, _): footnote(label)
+            case .referenceLink(let id, let suffix, let label, let style):
+                beginReference(id, suffix: suffix, rawLabel: id, style: style)
+                for part in label { append(part) }
+                endReference(style: style)
+            case .referenceImage(let id, let suffix, let raw, let alt, let style):
+                referenceImage(id, suffix: suffix, rawLabel: raw, alt: alt, style: style)
             case .hardBreak: content += "<br>"
             case .softBreak: content += " "
             }

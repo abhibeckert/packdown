@@ -85,6 +85,41 @@ function automaticLink(chars,start,before,counts){
     return safeURL(url)?{url,finish:p+(angled?1:0)}:null;
 }
 
+const refKey=id=>graphemes(id).reduce((out,c)=>whitespace(c)?out.endsWith(' ')?out:out+' ':out+c,'').trim().toLowerCase();
+function bracket(chars,start,limit=chars.length){
+    if(chars[start]!=='[')return null;
+    let p=start+1,depth=1,nested=false,budget=999;
+    while(p<limit&&budget>0&&!/^[\r\n\v\f\u0085\u2028\u2029]+$/.test(chars[p])){
+        const c=chars[p];
+        if(c==='\\'&&p+1<limit&&chars[p+1]!=='\n'){p+=2;budget-=2;continue;}
+        if(c==='['){nested=true;if(++depth>8)return null;}
+        if(c===']'&&!--depth)return {start:start+1,end:p,finish:p+1,nested};
+        p++;budget--;
+    }
+    return null;
+}
+function referenceLink(chars,start,limit=chars.length){
+    const first=bracket(chars,start,limit);if(!first||chars[first.finish]==='(')return null;
+    const raw=chars.slice(first.start,first.end).join('');let id=raw,suffix='',finish=first.finish;
+    const second=bracket(chars,finish,limit);
+    if(second&&!second.nested){
+        suffix=chars.slice(finish,second.finish).join('');finish=second.finish;
+        const key=chars.slice(second.start,second.end).join('');
+        if(key)id=key;else if(first.nested)return null;
+    }else if(first.nested)return null;
+    if(!refKey(id)||id.startsWith('^'))return null;
+    return {labelStart:first.start,labelEnd:first.end,finish,id,suffix,raw};
+}
+function referenceDefinition(line){
+    if(!/^ {0,3}\[/.test(line))return null;
+    const chars=graphemes(line),start=chars.findIndex(c=>c!==' '),label=bracket(chars,start);
+    if(!label||label.nested||chars[label.finish]!==':')return null;
+    const id=chars.slice(label.start,label.end).join(''),value=chars.slice(label.finish+1).join('');
+    if(!refKey(id)||id.startsWith('^')||!value.trim()||chars.length-label.finish-1>=4096)return null;
+    const wrapped=graphemes('[x]('+value+')'),link=inlineLink(wrapped,0);
+    return link&&link.finish===wrapped.length?{id,link}:null;
+}
+
 function footnoteReference(chars,start,limit=chars.length){
     if(chars[start]!=='['||chars[start+1]!=='^')return null;
     let p=start+2;
@@ -114,7 +149,7 @@ function finishFootnotes(html,notes){
     if(!notes.references.size)return html;
     html+=(html?'\n':'')+'<section class="footnotes" role="doc-endnotes">\n<ol>\n';
     for(const [key,{number,count}] of notes.references){
-        const body=renderDocument(notes.definitions.get(key),{definitions:new Map}),links=[];
+        const body=renderDocument(notes.definitions.get(key),{definitions:new Map,linkDefinitions:notes.linkDefinitions,resolving:true}),links=[];
         for(let i=1;i<=count;i++)links.push('<a href="#'+refID(number,i)+'" role="doc-backlink" aria-label="Back to reference '+number+(i===1?'':'.'+i)+'">↩</a>');
         const back=links.join(' ');
         html+='<li id="packdown-fn-'+number+'">\n'+(body.endsWith('</p>')?body.slice(0,-4)+' '+back+'</p>\n':(body?body+'\n':'')+'<p>'+back+'</p>\n')+'</li>\n';
@@ -197,7 +232,7 @@ function renderBlock(source, level = 0, plain = false, notes) {
     const n = chars.length;
     let html = plain?'':'<' + tag + '>', buffer = '', i = 0;
     const events = new Map(), pending = [], counts = {};
-    let link=null;
+    let link=null,resolvedReference=false,referenceSuffix='';
     const tags = ['em', 'strong', 'del'];
     const active = [0, 0, 0], nesting = [];
     const letter = c => c != null && /^\p{L}/u.test(c);
@@ -205,7 +240,7 @@ function renderBlock(source, level = 0, plain = false, notes) {
         const char = chars[p];
         if(link&&p===link.labelEnd){
             while(pending.length>link.floor)counts[pending.pop().char]--;
-            events.set(p,['end',link.finish-p]);p=link.finish;link=null;continue;
+            events.set(p,[link.reference?'referenceEnd':'end',link.finish-p]);p=link.finish;link=null;continue;
         }
         if(char==='\x60'){
             const m=inlineCode(chars,p,link?.labelEnd??n);
@@ -222,6 +257,10 @@ function renderBlock(source, level = 0, plain = false, notes) {
                 p=m.finish;continue;
             }
         }
+        if(char==='!'&&chars[p+1]==='['){
+            const m=referenceLink(chars,p+1,link?.labelEnd??n);
+            if(m){const alt=renderBlock(m.raw,0,true);events.set(p,['referenceImage',m.id,m.suffix,m.finish-p,m.raw,alt]);p=m.finish;continue;}
+        }
         if(!link&&char==='['){
             const m=inlineLink(chars,p);
             if(m){
@@ -231,6 +270,10 @@ function renderBlock(source, level = 0, plain = false, notes) {
         if(!link&&char==='['){
             const ref=footnoteReference(chars,p);
             if(ref){events.set(p,['footnote',ref.label,ref.finish-p]);p=ref.finish;continue;}
+        }
+        if(!link&&char==='['){
+            const m=referenceLink(chars,p);
+            if(m){events.set(p,['reference',m.id,m.suffix,m.labelStart-p]);link={...m,reference:true,floor:pending.length};p=m.labelStart;continue;}
         }
         if(!link&&['<','h','H'].includes(char)){
             const m=automaticLink(chars,p,chars[p-1],counts);
@@ -291,8 +334,24 @@ function renderBlock(source, level = 0, plain = false, notes) {
         }
         if (events.has(i)) {
             flush();
-            const [style, delta, length, extra, alt] = events.get(i);
-            if(style==='footnote'){syncStyles();html+=renderFootnoteReference(delta,notes,plain);i+=length;}else if(style==='code'){syncStyles();html+=plain?delta:'<code>'+escapeHTML(delta)+'</code>';i+=length;}else if(style==='image'){
+            const [style, delta, length, extra, alt, imageAlt] = events.get(i);
+            if(style==='reference'){
+                if(notes)notes.hasLinkReferences=true;
+                const def=notes?.resolving?notes.linkDefinitions?.get(refKey(delta)):null;
+                resolvedReference=!!def;referenceSuffix=length;
+                if(!plain){
+                    if(def){while(nesting.length)html+='</'+tags[nesting.pop()]+'>';html+='<a href="'+escapeHTML(def.url)+'"'+(def.title!=null?' title="'+escapeHTML(def.title)+'"':'')+'>';}
+                    else {syncStyles();html+='[';}
+                }
+                i+=extra;
+            }else if(style==='referenceEnd'){
+                if(!plain){if(resolvedReference){while(nesting.length)html+='</'+tags[nesting.pop()]+'>';html+='</a>';}else{syncStyles();html+=escapeHTML(']'+referenceSuffix);}}
+                resolvedReference=false;referenceSuffix='';i+=delta;
+            }else if(style==='referenceImage'){
+                if(notes)notes.hasLinkReferences=true;
+                const def=notes?.resolving?notes.linkDefinitions?.get(refKey(delta)):null;
+                syncStyles();html+=plain?imageAlt:def&&safeImage(def.url)?'<img src="'+escapeHTML(def.url)+'" alt="'+escapeHTML(imageAlt)+'"'+(def.title!=null?' title="'+escapeHTML(def.title)+'"':'')+'>':escapeHTML('!['+alt+']'+length);i+=extra;
+            }else if(style==='footnote'){syncStyles();html+=renderFootnoteReference(delta,notes,plain);i+=length;}else if(style==='code'){syncStyles();html+=plain?delta:'<code>'+escapeHTML(delta)+'</code>';i+=length;}else if(style==='image'){
                 syncStyles();html+=plain?alt:'<img src="'+escapeHTML(delta)+'" alt="'+escapeHTML(alt)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;
             }else if(typeof style==='string'){
                 while(nesting.length)html+='</'+tags[nesting.pop()]+'>';
@@ -511,6 +570,8 @@ function renderDocument(source,notes) {
             const key=definition.label.toLowerCase();if(!notes.definitions.has(key))notes.definitions.set(key,body);
             continue;
         }
+        const reference=lists.length===0&&referenceDefinition(line);
+        if(reference){const key=refKey(reference.id);if(!notes.linkDefinitions.has(key))notes.linkDefinitions.set(key,reference.link);continue;}
         if(!taskParagraph&&(code=fenceOpening(line)))continue;
         if(!taskParagraph&&rule(line)){append('<hr>');continue;}
         const heading=taskParagraph?null:atx(line);
@@ -539,9 +600,9 @@ function renderDocument(source,notes) {
 
 export function renderMarkdown(source) {
     if(typeof source!=='string')throw new TypeError('Markdown must be a string.');
-    const notes={definitions:new Map};
+    const notes={definitions:new Map,linkDefinitions:new Map};
     const first=renderDocument(source,notes);
-    if(!notes.hasReferences||!notes.definitions.size)return first;
+    if(!(notes.hasReferences&&notes.definitions.size)&&!(notes.hasLinkReferences&&notes.linkDefinitions.size))return first;
     notes.resolving=true;notes.references=new Map;
     return finishFootnotes(renderDocument(source,notes),notes);
 }

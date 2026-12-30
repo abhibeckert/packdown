@@ -310,3 +310,34 @@ private struct MeasuredSource: Collection {
     #expect(!completed)
     #expect(reads.count < 150)
 }
+
+
+@Test func referenceLinksEmitUnresolvedSyntaxBeforeDefinitions() {
+    let prefix = "Read [**guide**][docs].\n\n"
+    let source = prefix + String(repeating: "tail ", count: 100_000) + "\n\n[docs]: /guide"
+    let reads=Reads()
+    var found=false
+    let completed=MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { event in
+        if case .beginReferenceLink(let id, let suffix, let label) = event.kind {
+            #expect(id == "docs")
+            #expect(suffix == "[docs]")
+            #expect(label == "**guide**")
+            #expect(String(source[event.range]) == "[")
+            found=true
+            return false
+        }
+        return true
+    }
+    #expect(found && !completed)
+    #expect(reads.furthest! < source.index(source.startIndex, offsetBy: prefix.count))
+}
+
+@Test func referenceDefinitionEmitsSafeURLAndOriginalRange() {
+    let source = "[Docs]: <https://example.org/a> \"Title\"\n\n# Heading"
+    let completed=MarkdownParser.stream(source) { event in
+        #expect(event.kind == .referenceDefinition(identifier: "Docs", link: MarkdownLinkDefinition(destination: "https://example.org/a", title: "Title")))
+        #expect(String(source[event.range]) == "[Docs]: <https://example.org/a> \"Title\"")
+        return false
+    }
+    #expect(!completed)
+}

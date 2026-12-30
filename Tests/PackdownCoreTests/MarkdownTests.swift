@@ -234,3 +234,17 @@ import Testing
     #expect(editor.contains("&#13;&#10;"))
     #expect(!editor.contains("packdown-fnref-"))
 }
+
+
+@Test func referenceLinksAndImagesRoundTripEditedDocuments() {
+    for source in ["[**Guide**][docs] and [Docs].\n\n[docs]: /guide \"A title\"",
+                   "**[Guide][docs]**\n\n[docs]: /guide", "[**Guide**][missing]",
+                   "![Logo][img] [![Logo][img]][home]\n\n[img]: /logo.svg\n[home]: /home",
+                   "| [A][docs] | B |\n\n[docs]: /guide"] {
+        let parsed=MarkdownParser.parse(source)
+        #expect(parsed.markdown == source)
+        #expect(parsed.html == MarkdownHTMLRenderer.render(source))
+        let edited=MarkdownDocument(blocks:parsed.blocks)
+        #expect(MarkdownParser.parse(edited.markdown).html == parsed.html, Comment(rawValue: edited.markdown))
+    }
+}

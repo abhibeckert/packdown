@@ -1774,5 +1774,80 @@
     "html" : "<p>A<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>Line one. Line two. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
     "markdown" : "A[^z].\r\n\r\n[^z]: Line one.\r\n\tLine two.",
     "name" : "Footnote with CRLF and tab continuation"
+  },
+  {
+    "html" : "<p>Read <a href=\"/guide\" title=\"Documentation\"><strong>the guide</strong></a>.</p>",
+    "markdown" : "Read [**the guide**][docs].\n\n[docs]: /guide \"Documentation\"",
+    "name" : "Forward reference link"
+  },
+  {
+    "html" : "<p><a href=\"https://example.org/path?a=1&amp;b=2\">Manual</a> and <a href=\"https://example.org/path?a=1&amp;b=2\">manual</a>.</p>",
+    "markdown" : "[Manual]: <https://example.org/path?a=1&b=2>\n\n[Manual] and [manual][].",
+    "name" : "Reference definition before use"
+  },
+  {
+    "html" : "<p><a href=\"/first\">link</a></p>",
+    "markdown" : "[link][A   B]\n\n[a b]: /first\n[A B]: /second",
+    "name" : "Reference labels normalize case and spaces"
+  },
+  {
+    "html" : "<p>[<strong>text</strong>][missing] and [ordinary].</p>",
+    "markdown" : "[**text**][missing] and [ordinary].",
+    "name" : "Undefined explicit and shortcut references stay literal"
+  },
+  {
+    "html" : "<p><a href=\"/guide\"><strong>Guide</strong></a></p>",
+    "markdown" : "**[Guide][docs]**\n\n[docs]: /guide",
+    "name" : "Reference style outside label"
+  },
+  {
+    "html" : "<p><img src=\"/logo.svg\" alt=\"Logo\" title=\"Mark\"> and <a href=\"/home\"><img src=\"/logo.svg\" alt=\"Logo\" title=\"Mark\"></a></p>",
+    "markdown" : "![Logo][img] and [![Logo][img]][home]\n\n[img]: /logo.svg \"Mark\"\n[home]: /home",
+    "name" : "Reference image and nested image link"
+  },
+  {
+    "html" : "<p>![Logo][email] and <a href=\"mailto:person@example.org\">email</a></p>",
+    "markdown" : "![Logo][email] and [email]\n\n[email]: mailto:person@example.org",
+    "name" : "Reference image safety"
+  },
+  {
+    "html" : "<p>[bad]</p>\n<p>[bad]: javascript:alert(1)</p>",
+    "markdown" : "[bad]\n\n[bad]: javascript:alert(1)",
+    "name" : "Unsafe reference definition is not interpreted"
+  },
+  {
+    "html" : "<p>Text.</p>",
+    "markdown" : "Text.\n\n[unused]: /somewhere",
+    "name" : "Unused reference definitions are hidden"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td><a href=\"/guide\">A</a></td>\n<td>B</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| [A][docs] | B |\n\n[docs]: /guide",
+    "name" : "Reference link in table"
+  },
+  {
+    "html" : "<p><code>[docs]</code> [docs] <a href=\"/inline\">docs</a> <a href=\"/ref\">docs</a></p>",
+    "markdown" : "`[docs]` \\[docs] [docs](/inline) [docs]\n\n[docs]: /ref",
+    "name" : "Reference syntax in literal code and escapes"
+  },
+  {
+    "html" : "<p>Text [docs]: /guide</p>\n<p>[docs]</p>",
+    "markdown" : "Text\n[docs]: /guide\n\n[docs]",
+    "name" : "Reference definition cannot interrupt a paragraph"
+  },
+  {
+    "html" : "<p>One<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>Read <a href=\"/guide\">the guide</a>. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "One[^n].\n\n[^n]: Read [the guide][docs].\n\n[docs]: /guide",
+    "name" : "Reference links in footnote bodies"
+  },
+  {
+    "html" : "<p><a href=\"/a\" title=\"A &quot;title&quot; &amp; &lt;x&gt;\">A</a></p>",
+    "markdown" : "[A][ref]\n\n[ref]: /a \"A \\\"title\\\" & <x>\"",
+    "name" : "Reference definition escapes quotes and HTML"
+  },
+  {
+    "html" : "<p><a href=\"/path\"></a></p>",
+    "markdown" : "[][id]\n\n[id]: /path",
+    "name" : "Explicit reference with an empty label"
   }
 ]

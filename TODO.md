@@ -16,14 +16,14 @@
 Implement each feature in both renderers with shared exact-HTML fixtures, and
 support editing and round trips where appropriate.
 
-- [ ] Complete Markdown punctuation escaping and CommonMark whitespace/line-break edge cases.
+- [ ] Complete Markdown punctuation escaping and CommonMark whitespace/line-break/reference-definition edge cases.
 - [x] ATX headings H1–H6 and Setext H1/H2.
 - [x] Italic, combined bold/italic and strikethrough.
 - [x] Ordered and unordered lists, including nesting.
 - [x] Standard GFM task-list checkboxes (checked and unchecked).
 - [x] Blockquotes and horizontal rules.
 - [x] Inline links, safe relative/absolute URLs, and basic HTTP/HTTPS autolinks.
-- [ ] Reference link definitions and resolution without compromising streaming early exit.
+- [x] Reference link definitions and resolution without compromising streaming early exit.
 - [x] Images with alt text and safe URLs.
 - [x] Inline and fenced code, optional language identifiers, basic string/number highlighting for blocks, indentation-preserving wraps and exact clipboard text.
 - [x] Tables with optional headers and column alignment.
@@ -42,6 +42,7 @@ support editing and round trips where appropriate.
 
 ## Platform and tooling
 
+- [ ] Audit PackdownJS minified and gzipped size without sacrificing renderer parity or adding dependencies.
 - [ ] Verify the portable build scripts on Linux.
 - [x] Create the Mac Xcode project and layered app icon.
 - [ ] Revisit the app icon when Icon Composer supports size-specific artwork: at 40 pt and below, enlarge the P and arrow and omit the rectangle; at 20 pt and below, show only the P. Keep the existing design at larger sizes.

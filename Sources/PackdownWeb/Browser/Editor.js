@@ -1017,7 +1017,7 @@ export class PackdownEditor extends HTMLElement {
             const {start,lines,selectionStart,selectionEnd}=this.sourceLines();
             if(lines.length!==1)return null;
             this.foundLink=null;
-            this.root.packdownFindLink?.(this.root,lines[0],selectionStart-start,selectionEnd-start,kind);
+            this.root.packdownFindLink?.(this.root,lines[0],selectionStart-start,selectionEnd-start,kind,lines[0].includes('[')?source.value:undefined);
             if(this.foundLink){
                 const found=this.foundLink;
                 return {...found,kind,start:found.start+start,end:found.end+start,

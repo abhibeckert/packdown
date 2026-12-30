@@ -18,9 +18,14 @@ import PackdownCore
         root.packdownOriginalMarkdown = .string(JSString(source))
         root.packdownOriginalHTML = .string(JSString(html))
         output.value = .string(JSString(source))
-        let editorHTML = source.utf8.contains(94) ? MarkdownHTMLRenderer.renderForEditing(source) : html
+        var previous: UInt8 = 0, hasReferenceSyntax = false
+        for byte in source.utf8 {
+            if previous == 93 && (byte == 58 || byte == 91) || previous == 91 && byte == 94 { hasReferenceSyntax = true; break }
+            previous = byte
+        }
+        let editorHTML = hasReferenceSyntax ? MarkdownHTMLRenderer.renderForEditing(source) : html
         editor.innerHTML = .string(JSString(editorHTML.isEmpty ? "<p><br></p>" : editableHTML(editorHTML)))
-        root.packdownOriginalFootnoteCount = .number(editor.querySelectorAll?("[data-packdown-footnote-definition]").object?.length.number ?? 0)
+        root.packdownOriginalDefinitionCount = .number(editor.querySelectorAll?("[data-packdown-footnote-definition],[data-packdown-link-definition]").object?.length.number ?? 0)
         _ = root.packdownPrepareCode?()
         _ = root.packdownPrepareTables?()
         if let items = editor.querySelectorAll?("li:empty, li:has(> input[data-packdown-task]:only-child)").object {
@@ -231,9 +236,22 @@ import PackdownCore
         var image = false
     }
 
-    private static func findLink(_ text: String, matching: (SourceLink) -> Bool) -> SourceLink? {
+    private static func findLink(_ text: String, definitionsSource: String? = nil, matching: (SourceLink) -> Bool) -> SourceLink? {
         var opening: (start: String.Index, label: String.Index, url: String, title: String?)?
+        var reference: (start: String.Index, label: String.Index, identifier: String)?
         var result: SourceLink?
+        func resolve(_ id: String) -> MarkdownLinkDefinition? {
+            guard let source = definitionsSource else { return nil }
+            let key = MarkdownReferenceSyntax.key(id)
+            var found: MarkdownLinkDefinition?
+            MarkdownParser.stream(source) { event in
+                if case .referenceDefinition(let identifier, let link) = event.kind, MarkdownReferenceSyntax.key(identifier) == key {
+                    found = link; return false
+                }
+                return true
+            }
+            return found
+        }
         MarkdownParser.stream(text) { event in
             var candidate: SourceLink?
             switch event.kind {
@@ -249,6 +267,25 @@ import PackdownCore
                 candidate = SourceLink(start: event.range.lowerBound, labelStart: labelRange.lowerBound,
                     labelEnd: labelRange.upperBound, end: event.range.upperBound, url: destination,
                     title: title, automatic: false, image: true)
+            case .beginReferenceLink(let id, _, _):
+                reference = (event.range.lowerBound, event.range.upperBound, id)
+            case .endReferenceLink:
+                if let start = reference {
+                    let placeholder = SourceLink(start: start.start, labelStart: start.label, labelEnd: event.range.lowerBound,
+                        end: event.range.upperBound, url: "", title: nil, automatic: false)
+                    if matching(placeholder), let link = resolve(start.identifier) {
+                        candidate = SourceLink(start: placeholder.start, labelStart: placeholder.labelStart, labelEnd: placeholder.labelEnd,
+                            end: placeholder.end, url: link.destination, title: link.title, automatic: false)
+                    }
+                }
+                reference = nil
+            case .referenceImage(let id, _, _, _, let labelRange):
+                let placeholder = SourceLink(start: event.range.lowerBound, labelStart: labelRange.lowerBound, labelEnd: labelRange.upperBound,
+                    end: event.range.upperBound, url: "", title: nil, automatic: false, image: true)
+                if matching(placeholder), let link = resolve(id), MarkdownURL.isSafeImage(link.destination) {
+                    candidate = SourceLink(start: placeholder.start, labelStart: placeholder.labelStart, labelEnd: placeholder.labelEnd,
+                        end: placeholder.end, url: link.destination, title: link.title, automatic: false, image: true)
+                }
             case .automaticLink(let url):
                 let angled = text[event.range].hasPrefix("<")
                 candidate = SourceLink(start: event.range.lowerBound,
@@ -277,7 +314,7 @@ import PackdownCore
         guard args.count >= 5, let root = args[0].object, let text = args[1].string,
               let from = args[2].number, let to = args[3].number else { return .undefined }
         let image = args[4].string == "image"
-        if let link = findLink(text, matching: {
+        if let link = findLink(text, definitionsSource: args.count > 5 ? args[5].string : nil, matching: {
             $0.image == image && $0.start.utf16Offset(in: text) <= Int(from) && $0.end.utf16Offset(in: text) >= Int(to)
         }) {
             _ = root.packdownFoundLink?(link.start.utf16Offset(in: text), link.labelStart.utf16Offset(in: text),
@@ -657,21 +694,28 @@ import PackdownCore
         }
     }
 
+    private static func definitionSource(_ block: MarkdownBlock) -> String? {
+        switch block.kind {
+        case .footnoteDefinition(_, _, let raw), .referenceDefinition(_, _, let raw): raw
+        default: nil
+        }
+    }
+
     private static func documentFromEditor(_ editor: JSObject, root: JSObject) -> MarkdownDocument {
         var blocks = readBlocks(editor, style: [])
         if blocks.count == 1 && blocks[0].kind == .paragraph && blocks[0].inlines.isEmpty { blocks.removeAll() }
-        let expected = Int(root.packdownOriginalFootnoteCount.number ?? 0)
+        let expected = Int(root.packdownOriginalDefinitionCount.number ?? 0)
         if expected > 0 {
             var remaining: [String: Int] = [:]
             var count = 0
             for block in blocks {
-                if case .footnoteDefinition(_, _, let raw) = block.kind { remaining[raw, default: 0] += 1; count += 1 }
+                if let raw = definitionSource(block) { remaining[raw, default: 0] += 1; count += 1 }
             }
             // Native selection replacement can remove a hidden definition.
             // Definitions remain Markdown-only until dedicated editing exists.
             if count < expected, let source = root.packdownOriginalMarkdown.string {
                 for block in MarkdownParser.parse(source).blocks {
-                    if case .footnoteDefinition(_, _, let raw) = block.kind {
+                    if let raw = definitionSource(block) {
                         if remaining[raw, default: 0] > 0 { remaining[raw, default: 0] -= 1 }
                         else { blocks.append(block) }
                     }
@@ -737,14 +781,21 @@ import PackdownCore
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
             if tag == "BR" { current.append(.hardBreak(style: style)); return }
-            if let raw = node.getAttribute?("data-packdown-footnote-definition").string {
+            if let raw = node.getAttribute?("data-packdown-footnote-definition").string ?? node.getAttribute?("data-packdown-link-definition").string {
                 // Do not turn a definition into list/quote content if a native
                 // block command moves its opaque marker into a container.
                 guard parent.hasAttribute?("data-markdown-editor").boolean == true else { return }
                 flush()
-                if let block = MarkdownParser.parse(raw).blocks.first, case .footnoteDefinition = block.kind {
+                if let block = MarkdownParser.parse(raw).blocks.first, definitionSource(block) != nil {
                     blocks.append(block)
                 }
+                return
+            }
+            if let raw = node.getAttribute?("data-packdown-unresolved-reference").string {
+                let stored = MarkdownStyle(rawValue: UInt8(node.getAttribute?("data-packdown-reference-style").string ?? "0") ?? 0)
+                let all = stored.union(style)
+                let opening = (all.contains(.strikethrough) ? "~~" : "") + (all.contains(.bold) ? "**" : "") + (all.contains(.italic) ? "*" : "")
+                if let block = MarkdownParser.parse(opening + raw + String(opening.reversed())).blocks.first { current.append(contentsOf: block.inlines) }
                 return
             }
             if let label = node.getAttribute?("data-packdown-footnote-reference").string {
@@ -829,8 +880,14 @@ import PackdownCore
             }
             if tag == "IMG" {
                 if let destination = node.getAttribute?("src").string, MarkdownURL.isSafeImage(destination) {
-                    current.append(.image(destination: destination, title: node.getAttribute?("title").string,
-                        alt: node.getAttribute?("alt").string ?? "", style: formats))
+                    let alt = node.getAttribute?("alt").string ?? ""
+                    if let id = node.getAttribute?("data-packdown-reference-id").string,
+                       node.getAttribute?("data-packdown-reference-url").string == destination,
+                       let raw = node.getAttribute?("data-packdown-reference-label").string {
+                        current.append(.referenceImage(identifier: id, suffix: node.getAttribute?("data-packdown-reference-suffix").string ?? "", rawLabel: raw, alt: alt, style: formats))
+                    } else {
+                        current.append(.image(destination: destination, title: node.getAttribute?("title").string, alt: alt, style: formats))
+                    }
                 }
                 return
             }
@@ -844,7 +901,12 @@ import PackdownCore
                 }
                 let label = current
                 current = preceding
-                current.append(.link(destination: destination, title: node.getAttribute?("title").string, label: label))
+                if let id = node.getAttribute?("data-packdown-reference-id").string,
+                   node.getAttribute?("data-packdown-reference-url").string == destination {
+                    let stored = MarkdownStyle(rawValue: UInt8(node.getAttribute?("data-packdown-reference-style").string ?? "0") ?? 0)
+                    let common = label.dropFirst().reduce(label.first?.style ?? []) { $0.intersection($1.style) }
+                    current.append(.referenceLink(identifier: id, suffix: node.getAttribute?("data-packdown-reference-suffix").string ?? "", label: label, style: stored.intersection(common)))
+                } else { current.append(.link(destination: destination, title: node.getAttribute?("title").string, label: label)) }
                 return
             }
             if let children = node.childNodes.object {

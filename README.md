@@ -24,7 +24,7 @@ The Swift components are independent products in one SwiftPM package.
 
 ## Status
 
-Early prototype: paragraphs, line breaks, headings, bold, italic, strikethrough, nested lists, task lists, blockquotes, horizontal rules, links, images, code, tables and footnotes. Tables begin with a pipe; a separator after the first row marks a header, while a separator before the first row specifies alignment without a header. Footnotes use `[^id]` with top-level definitions and are edited in Markdown mode.
+Early prototype: paragraphs, line breaks, headings, bold, italic, strikethrough, nested lists, task lists, blockquotes, horizontal rules, inline and reference links, images, code, tables and footnotes. Tables begin with a pipe; a separator after the first row marks a header, while a separator before the first row specifies alignment without a header. Reference definitions are single-line, top-level blocks. Footnotes use `[^id]` with top-level definitions and are edited in Markdown mode.
 
 Run `Tools/test-parity.sh` to test Swift and JavaScript against the same rendering fixtures. With the Swift WASM SDK, Node.js and
 Binaryen installed, run `Tools/build-demo.sh` and open the generated `demo.html` directly in your browser. The demo uses experimental Embedded Swift; use `--standard` for a regular WASM build.

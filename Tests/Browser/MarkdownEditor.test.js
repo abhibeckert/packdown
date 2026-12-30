@@ -146,6 +146,43 @@ export function registerTests(test) {
         equal(f.output.value,'| One! | Two |');
         document.execCommand('undo',false,'');equal(f.output.value,'| One | Two |');
     });
+    test('Reference links and images stay semantic and preserve shared definitions through rich edits',async context=>{
+        const source='Read [**Guide**][docs] and [Docs]. ![Logo][img]\n\n[docs]: /guide "A title"\n[img]: /logo.svg';
+        const f=await fixture(context,source);
+        equal(f.editor.querySelector('a').getAttribute('href'),'/guide');
+        equal(f.editor.querySelectorAll('a').length,2);equal(f.editor.querySelector('img').getAttribute('src'),'/logo.svg');
+        equal(f.editor.querySelectorAll('[data-packdown-link-definition]').length,2);
+        equal(f.output.value,source);
+        f.editor.focus();select(f.editor.querySelector('p').firstChild,4);insert(' more');
+        equal(f.output.value.includes('Read more [**Guide**][docs] and [Docs]. ![Logo][img]'),true);
+        equal(f.output.value.includes('[docs]: /guide "A title"'),true);
+        equal(f.output.value.includes('[img]: /logo.svg'),true);
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        select(f.editor.querySelector('a strong').firstChild,1);document.dispatchEvent(new Event('selectionchange'));
+        f.root.querySelector('[data-markdown-action=link]').click();
+        const url=f.root.querySelector('[data-markdown-link-url]');equal(url.value,'/guide');
+        url.value='/other';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.output.value.includes('/other'),true);equal(f.output.value.includes('[Docs]'),true);
+        equal(f.output.value.includes('[docs]: /guide "A title"'),true);
+    });
+    test('Reference link URL editing in Markdown mode converts only the selected occurrence',async context=>{
+        const source='[Read][docs] and [Docs]\n\n[docs]: /guide "Title"';
+        const f=prototype(source);context.mount(f.field);await f.mount();
+        f.field.mode='markdown';const area=f.root.querySelector('[data-markdown-source]');area.focus();area.setSelectionRange(2,2);
+        f.root.querySelector('[data-markdown-action=menu]').click();f.root.querySelector('[data-markdown-action=link]').click();
+        const url=f.root.querySelector('[data-markdown-link-url]');equal(url.value,'/guide');
+        url.value='/new';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.field.value,'[Read](/new "Title") and [Docs]\n\n[docs]: /guide "Title"');
+    });
+    test('Reference image URLs can be changed without altering a shared definition',async context=>{
+        const source='![Logo][img] and ![Other][img]\n\n[img]: /logo.svg "Title"';
+        const f=prototype(source);context.mount(f.field);await f.mount();
+        f.field.mode='markdown';const area=f.root.querySelector('[data-markdown-source]');area.focus();area.setSelectionRange(4,4);
+        f.root.querySelector('[data-markdown-action=menu]').click();f.root.querySelector('[data-markdown-action=image]').click();
+        const url=f.root.querySelector('[data-markdown-link-url]');equal(url.value,'/logo.svg');
+        url.value='/new.svg';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.field.value,'![Logo](/new.svg "Title") and ![Other][img]\n\n[img]: /logo.svg "Title"');
+    });
     test('Footnotes are hidden in rich text but preserved exactly through unrelated edits and mode switches',async context=>{
         const source='Text[^n].\n\n[^n]: First **note**.\n    Second line with "quotes" & <script>.';
         const f=prototype(source);context.mount(f.field);await f.mount();

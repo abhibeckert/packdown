@@ -15,6 +15,9 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginEmphasis, endEmphasis
         case beginStrikethrough, endStrikethrough
         case beginLink(destination: String, title: String?), endLink
+        case beginReferenceLink(identifier: String, suffix: String, rawLabel: String), endReferenceLink
+        case referenceImage(identifier: String, suffix: String, rawLabel: String, alt: String, labelRange: Range<String.Index>)
+        case referenceDefinition(identifier: String, link: MarkdownLinkDefinition)
         case automaticLink(String)
         case inlineCode(String)
         /// An unresolved reference and a standalone top-level definition.
@@ -84,7 +87,7 @@ public enum MarkdownParser {
         _ = scan(text, inlineOnly: true) { event in
             switch event.kind {
             case .text(let text), .automaticLink(let text), .inlineCode(let text): result += text
-            case .image(_, _, let alt, _): result += alt
+            case .image(_, _, let alt, _), .referenceImage(_, _, _, let alt, _): result += alt
             case .footnoteReference(let label): result += "[^" + label + "]"
             case .hardBreak, .softBreak: result += " "
             default: break
@@ -358,6 +361,8 @@ public enum MarkdownParser {
                         case .endParagraph: return true
                         case .image(let destination, let title, let alt, let label):
                             kind = .image(destination: destination, title: title, alt: alt, labelRange: rebase(label))
+                        case .referenceImage(let id, let suffix, let raw, let alt, let label):
+                            kind = .referenceImage(identifier: id, suffix: suffix, rawLabel: raw, alt: alt, labelRange: rebase(label))
                         default: kind = event.kind
                         }
                         return consume(MarkdownEvent(kind: kind, range: rebase(event.range)))
@@ -519,7 +524,7 @@ public enum MarkdownParser {
             var events: [String.Index: (MarkdownEvent.Kind, String.Index)] = [:]
             var p = start
             var prior = previous
-            var link: (match: LinkSyntax.Match, floor: Int)?
+            var link: (labelEnd: String.Index, finish: String.Index, endKind: MarkdownEvent.Kind, floor: Int)?
             func pop() -> Opening {
                 let item = pending.removeLast()
                 counts[item.marker, default: 0] -= 1
@@ -528,10 +533,10 @@ public enum MarkdownParser {
             while p < limit {
                 let char = source[p]
                 let next = after(p)
-                if let active = link, p == active.match.labelEnd {
+                if let active = link, p == active.labelEnd {
                     while pending.count > active.floor { _ = pop() }
-                    events[p] = (.endLink, active.match.finish)
-                    p = active.match.finish
+                    events[p] = (active.endKind, active.finish)
+                    p = active.finish
                     prior = ")"
                     link = nil
                     continue
@@ -548,7 +553,7 @@ public enum MarkdownParser {
                     continue
                 }
                 if char == "`" {
-                    if let (text, finish) = codeSpan(p), link.map({ finish <= $0.match.labelEnd }) ?? true {
+                    if let (text, finish) = codeSpan(p), link.map({ finish <= $0.labelEnd }) ?? true {
                         events[p] = (.inlineCode(text), finish)
                         p = finish; prior = "`"; continue
                     }
@@ -558,7 +563,7 @@ public enum MarkdownParser {
                     prior = "`"; continue
                 }
                 if char == "!", next < limit, source[next] == "[",
-                   let match = LinkSyntax.inline(source, at: next, limit: link?.match.labelEnd ?? limit) {
+                   let match = LinkSyntax.inline(source, at: next, limit: link?.labelEnd ?? limit) {
                     if MarkdownURL.isSafeImage(match.destination) {
                         let label = match.labelStart..<match.labelEnd
                         let alt = plainLabel(String(source[label]))
@@ -566,10 +571,17 @@ public enum MarkdownParser {
                     }
                     p = match.finish; prior = ")"; continue
                 }
+                if char == "!", next < limit, source[next] == "[",
+                   let match = MarkdownReferenceSyntax.reference(source, at: next, limit: link?.labelEnd ?? limit) {
+                    let label = match.labelStart..<match.labelEnd
+                    events[p] = (.referenceImage(identifier: match.identifier, suffix: match.suffix, rawLabel: match.rawLabel,
+                        alt: plainLabel(match.rawLabel), labelRange: label), match.finish)
+                    p = match.finish; prior = "]"; continue
+                }
                 if link == nil, char == "[",
                    let match = LinkSyntax.inline(source, at: p, limit: limit) {
                     events[p] = (.beginLink(destination: match.destination, title: match.title), match.labelStart)
-                    link = (match, pending.count)
+                    link = (match.labelEnd, match.finish, .endLink, pending.count)
                     p = match.labelStart
                     prior = nil
                     continue
@@ -577,6 +589,11 @@ public enum MarkdownParser {
                 if link == nil, char == "[", let ref = MarkdownFootnoteSyntax.reference(source, at: p, limit: limit) {
                     events[p] = (.footnoteReference(label: ref.label), ref.finish)
                     p = ref.finish; prior = "]"; continue
+                }
+                if link == nil, char == "[", let match = MarkdownReferenceSyntax.reference(source, at: p, limit: limit) {
+                    events[p] = (.beginReferenceLink(identifier: match.identifier, suffix: match.suffix, rawLabel: match.rawLabel), match.labelStart)
+                    link = (match.labelEnd, match.finish, .endReferenceLink, pending.count)
+                    p = match.labelStart; prior = nil; continue
                 }
                 if link == nil,
                    ((char == "<" && next < limit && LinkSyntax.httpPrefix(source, at: next, limit: limit)) ||
@@ -695,13 +712,18 @@ public enum MarkdownParser {
                     if index < end, isNewline(source[index]) { index = after(index) }
                     continue
                 }
-                if containers.isEmpty, let opening = MarkdownFootnoteSyntax.opening(source, at: index) {
+                let opening = taskParagraph ? nil : atxOpening(index)
+                if opening == nil, containers.isEmpty, let opening = MarkdownFootnoteSyntax.opening(source, at: index) {
                     let note = MarkdownFootnoteSyntax.definition(source, opening: opening)
                     guard emit(.footnoteDefinition(label: note.label, body: note.body), index, note.end) else { return false }
                     index = note.following
                     continue
                 }
-                let opening = taskParagraph ? nil : atxOpening(index)
+                if opening == nil, containers.isEmpty, let definition = MarkdownReferenceSyntax.definition(source, at: index) {
+                    guard emit(.referenceDefinition(identifier: definition.label, link: definition.link), index, definition.end) else { return false }
+                    index = definition.following
+                    continue
+                }
                 if opening == nil, !taskParagraph, let fence = fenceOpening(index) {
                     guard let following = scanFence(fence, at: index) else { return false }
                     index = following
@@ -858,6 +880,7 @@ enum MarkdownDocumentBuilder {
         var table: (header: Bool, alignments: [MarkdownTableAlignment], rows: [[[MarkdownInline]]])?
         var row: [[MarkdownInline]] = []
         var link: (destination: String, title: String?, outer: [MarkdownInline])?
+        var reference: (identifier: String, suffix: String, style: MarkdownStyle, outer: [MarkdownInline])?
         var formats = ActiveFormats()
         var text = ""
         func flush() {
@@ -901,6 +924,19 @@ enum MarkdownDocumentBuilder {
                 flush()
                 link = (destination, title, inlines)
                 inlines = []
+            case .beginReferenceLink(let identifier, let suffix, _):
+                flush(); reference = (identifier, suffix, formats.style, inlines); inlines = []
+            case .endReferenceLink:
+                flush()
+                if let active = reference {
+                    let label = inlines; inlines = active.outer
+                    inlines.append(.referenceLink(identifier: active.identifier, suffix: active.suffix, label: label, style: active.style))
+                }
+                reference = nil
+            case .referenceImage(let id, let suffix, let raw, let alt, _):
+                flush(); inlines.append(.referenceImage(identifier: id, suffix: suffix, rawLabel: raw, alt: alt, style: formats.style))
+            case .referenceDefinition(let identifier, let link):
+                append(MarkdownBlock([], kind: .referenceDefinition(identifier: identifier, link: link, source: String(source[event.range]))))
             case .endLink:
                 flush()
                 if let active = link {
