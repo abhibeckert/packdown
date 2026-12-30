@@ -155,3 +155,16 @@ private struct MeasuredSource: Collection {
                       .beginParagraph, .text("Second"), .endHeading(level: 2)])
     #expect(ranges == ["# ", "Title", " ###", "", "Second", "\r\n---"])
 }
+
+@Test func listEventsAndEarlyExit() {
+    let source = "- # First\n- " + String(repeating: "x", count: 100_000)
+    let reads = Reads()
+    var events: [MarkdownEvent.Kind] = []
+    #expect(!MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) {
+        events.append($0.kind)
+        return $0.kind != .endHeading(level: 1)
+    })
+    #expect(events == [.beginList(ordered: false, start: 1), .beginListItem,
+                       .beginHeading(level: 1), .text("First"), .endHeading(level: 1)])
+    #expect(reads.furthest! < source.index(source.startIndex, offsetBy: 11))
+}

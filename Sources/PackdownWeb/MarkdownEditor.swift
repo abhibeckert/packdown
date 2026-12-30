@@ -19,6 +19,11 @@ import PackdownCore
         root.packdownOriginalHTML = .string(JSString(html))
         output.value = .string(JSString(source))
         editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : editableHTML(html)))
+        if let items = editor.querySelectorAll?("li:empty").object {
+            for i in 0..<Int(items.length.number ?? 0) {
+                items[i].object?.innerHTML = .string("<br>")
+            }
+        }
         // The caller selects the content presentation; this is not Markdown
         // syntax or a style taken from the document itself.
         if let theme = options.object?.theme.string {
@@ -28,6 +33,7 @@ import PackdownCore
         editor.contentEditable = .string("true")
         _ = editor.setAttribute?("role", "textbox")
         _ = editor.setAttribute?("aria-multiline", "true")
+        root.packdownApplyList = .object(applyList)
         _ = root.addEventListener?("input", input)
         _ = root.addEventListener?("keydown", keydown)
         _ = root.addEventListener?("click", click)
@@ -45,7 +51,7 @@ import PackdownCore
     // The browser's native strikeThrough command cannot remove semantic DEL.
     // Use its editing element only in the DOM; Packdown still renders DEL.
     private static func editableHTML(_ html: String) -> String {
-        html.split(separator: "<", omittingEmptySubsequences: false).map { part in
+        html.filter { $0 != "\n" }.split(separator: "<", omittingEmptySubsequences: false).map { part in
             if part.hasPrefix("del>") { return "strike>" + part.dropFirst(4) }
             if part.hasPrefix("/del>") { return "/strike>" + part.dropFirst(5) }
             return String(part)
@@ -64,7 +70,7 @@ import PackdownCore
     private static let input = JSClosure { args in
         guard let (root, event) = rootForEvent(args), let editor = element(root, "[data-markdown-editor]"),
               let target = event.target.object, editor.contains?(target).boolean == true else { return .undefined }
-        if event.inputType.string == "insertText", ["*", "_", "~"].contains(event.data.string ?? "") {
+        if event.inputType.string == "insertText", ["*", "_", "~", " "].contains(event.data.string ?? "") {
             // execCommand cannot be called recursively from its input event.
             // Schedule after native typing finishes its undo transaction.
             _ = JSObject.global.setTimeout?(typedRule, 0, root)
@@ -75,9 +81,33 @@ import PackdownCore
 
     private static let typedRule = JSClosure { args in
         guard let root = args.first?.object, root.isConnected.boolean == true else { return .undefined }
-        applyTypedFormat(root)
+        if !applyTypedList(root) { applyTypedFormat(root) }
         sync(root); updateFormats(root)
         return .undefined
+    }
+
+    /// Common list prefixes turn into a native list as soon as their
+    /// following space is typed. The browser retains its own editing history.
+    private static func applyTypedList(_ root: JSObject) -> Bool {
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              node.nodeType.number == 3, editor.contains?(node).boolean == true,
+              node.previousSibling.object == nil, node.parentElement.object?.nodeName.string == "P",
+              let text = node.nodeValue.string, let rawOffset = selection.anchorOffset.number else { return false }
+        let offset = Int(rawOffset)
+        guard offset <= text.utf16.count, offset == 2 || offset == 3 else { return false }
+        let prefix = String(text[..<String.Index(utf16Offset: offset, in: text)])
+        let ordered = prefix == "1. " || prefix == "1) "
+        guard ordered || ["- ", "* ", "+ "].contains(prefix),
+              let range = document.createRange?().object else { return false }
+        _ = range.setStart?(node, 0)
+        _ = range.setEnd?(node, offset)
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("delete", false, "")
+        _ = document.execCommand?(ordered ? "insertOrderedList" : "insertUnorderedList", false, "")
+        return true
     }
 
     /// Convert completed inline syntax using the same parser as the renderer.
@@ -136,11 +166,14 @@ import PackdownCore
             return .undefined
         }
         guard let editor = element(root, "[data-markdown-editor]"), editor.contains?(target).boolean == true else { return .undefined }
-        if key == "Enter" {
+        if key == "Tab", selectedListItem(editor) != nil {
+            _ = event.preventDefault?()
+            changeIndent(root, decrease: event.shiftKey.boolean == true)
+        } else if key == "Enter" {
             _ = event.preventDefault?()
             _ = document.execCommand?("defaultParagraphSeparator", false, "p")
             _ = document.execCommand?(event.shiftKey.boolean == true ? "insertLineBreak" : "insertParagraph", false, "")
-            sync(root)
+            sync(root); updateFormats(root)
         } else if event.metaKey.boolean == true || event.ctrlKey.boolean == true {
             if key.lowercased() == "b" || key.lowercased() == "i" {
                 _ = event.preventDefault?()
@@ -152,7 +185,7 @@ import PackdownCore
 
     private static let preserveSelection = JSClosure { args in
         guard let (_, event) = rootForEvent(args), let target = event.target.object,
-              target.closest?("[data-markdown-action], [data-markdown-mode] button").object != nil else { return .undefined }
+              target.closest?("[data-markdown-action], [data-markdown-mode] button, [data-markdown-list] button").object != nil else { return .undefined }
         // Pointer actions should not move the caret away from the selection.
         _ = event.preventDefault?()
         return .undefined
@@ -170,6 +203,8 @@ import PackdownCore
             }
         case "bold", "italic", "strikeThrough":
             if let command = button.dataset.markdownAction.string { toggleFormat(root, command) }
+        case "indent", "outdent":
+            changeIndent(root, decrease: button.dataset.markdownAction.string == "outdent")
         default: break
         }
         return .undefined
@@ -197,6 +232,44 @@ import PackdownCore
         sync(root); updateFormats(root)
     }
 
+    private static func selectedListItem(_ editor: JSObject) -> JSObject? {
+        guard let node = JSObject.global.getSelection?().object?.anchorNode.object,
+              editor.contains?(node).boolean == true else { return nil }
+        let element = node.nodeType.number == 1 ? node : node.parentElement.object
+        return element?.closest?("li").object
+    }
+
+    private static func canIndent(_ item: JSObject) -> Bool {
+        item.previousElementSibling.object != nil
+    }
+
+    private static func changeIndent(_ root: JSObject, decrease: Bool) {
+        guard let editor = element(root, "[data-markdown-editor]"), editor.contentEditable.string == "true",
+              let item = selectedListItem(editor), decrease || canIndent(item) else { return }
+        _ = editor.focus?()
+        _ = document.execCommand?(decrease ? "outdent" : "indent", false, "")
+        sync(root); updateFormats(root)
+    }
+
+    private static let applyList = JSClosure { args in
+        guard args.count >= 2, let root = args[0].object, let value = args[1].string,
+              let editor = element(root, "[data-markdown-editor]"), editor.contentEditable.string == "true" else { return .undefined }
+        _ = editor.focus?()
+        let ordered = document.queryCommandState?("insertOrderedList").boolean == true
+        let unordered = document.queryCommandState?("insertUnorderedList").boolean == true
+        if value == "none" {
+            if ordered || unordered {
+                _ = document.execCommand?(ordered ? "insertOrderedList" : "insertUnorderedList", false, "")
+            }
+        } else if value == "ordered" && !ordered {
+            _ = document.execCommand?("insertOrderedList", false, "")
+        } else if value == "unordered" && !unordered {
+            _ = document.execCommand?("insertUnorderedList", false, "")
+        }
+        sync(root); updateFormats(root)
+        return .undefined
+    }
+
     private static func closeMenu(_ root: JSObject) {
         element(root, "[data-markdown-menu]")?.hidden = .boolean(true)
         _ = element(root, "[data-markdown-action=menu]")?.setAttribute?("aria-expanded", "false")
@@ -217,6 +290,10 @@ import PackdownCore
         let selection = JSObject.global.getSelection?().object
         let inside = selection?.anchorNode.object.map { editor.contains?($0).boolean == true } == true &&
             selection?.focusNode.object.map { editor.contains?($0).boolean == true } == true
+        let item = inside ? selectedListItem(editor) : nil
+        let list = item?.parentElement.object?.nodeName.string
+        _ = root.packdownUpdateList?(list == "OL" ? "ordered" : (list == "UL" ? "unordered" : "none"))
+        _ = root.packdownUpdateIndent?(item != nil, item.map { canIndent($0) } ?? false, item != nil)
         for command in ["bold", "italic", "strikeThrough"] {
             guard let button = element(root, "[data-markdown-action=\(command)]") else { continue }
             let active = inside && document.queryCommandState?(command).boolean == true
@@ -248,11 +325,42 @@ import PackdownCore
     }
 
     private static func documentFromEditor(_ editor: JSObject) -> MarkdownDocument {
+        var blocks = readBlocks(editor, style: [])
+        if blocks.count == 1 && blocks[0].kind == .paragraph && blocks[0].inlines.isEmpty { blocks.removeAll() }
+        return MarkdownDocument(blocks: blocks)
+    }
+
+    private static func readList(_ list: JSObject, style: MarkdownStyle) -> MarkdownBlock {
+        var items: [[MarkdownBlock]] = []
+        var loose = false
+        let ordered = list.nodeName.string == "OL"
+        let start = ordered ? Int(list.getAttribute?("start").string ?? "1") ?? 1 : 1
+        if let children = list.children.object {
+            for i in 0..<Int(children.length.number ?? 0) {
+                guard let child = children[i].object else { continue }
+                let tag = child.nodeName.string ?? ""
+                if tag == "LI" {
+                    let blocks = readBlocks(child, style: style)
+                    if child.querySelector?(":scope > p").object != nil ||
+                        blocks.filter({ $0.kind == .paragraph }).count > 1 { loose = true }
+                    items.append(blocks)
+                } else if tag == "UL" || tag == "OL" {
+                    // Native indent sometimes puts a nested list adjacent to
+                    // its owning LI rather than inside it. Normalize on export.
+                    let nested = readList(child, style: style)
+                    if items.isEmpty { items.append([nested]) }
+                    else { items[items.count - 1].append(nested) }
+                }
+            }
+        }
+        return MarkdownBlock([], kind: .list(MarkdownList(ordered: ordered, start: start, loose: loose, items: items)))
+    }
+
+    private static func readBlocks(_ parent: JSObject, style: MarkdownStyle) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         var current: [MarkdownInline] = []
         func flush(_ force: Bool = false, kind: MarkdownBlock.Kind = .paragraph) {
             if force || !current.isEmpty {
-                // Browsers keep an extra trailing BR to display the caret.
                 if current.count == 1, case .hardBreak = current[0] { current.removeAll() }
                 else if current.count >= 2, case .hardBreak = current[current.count - 1],
                         case .hardBreak = current[current.count - 2] { current.removeLast() }
@@ -263,9 +371,6 @@ import PackdownCore
         func walk(_ node: JSObject, style: MarkdownStyle) {
             if node.nodeType.number == 3 {
                 if let text = node.nodeValue.string, !text.isEmpty {
-                    // With pre-wrap, native contenteditable can insert an
-                    // actual DOM newline instead of a BR for Shift-Enter.
-                    // Initial Markdown soft breaks were rendered as spaces.
                     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
                     for (index, line) in lines.enumerated() {
                         if index > 0 { current.append(.hardBreak(style: style)) }
@@ -277,17 +382,22 @@ import PackdownCore
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
             if tag == "BR" { current.append(.hardBreak(style: style)); return }
+            if tag == "UL" || tag == "OL" {
+                flush()
+                blocks.append(readList(node, style: style))
+                return
+            }
             let headingLevel = tag.count == 2 && tag.first == "H" ? Int(tag.dropFirst()) : nil
             let kind: MarkdownBlock.Kind = headingLevel.flatMap { (1...6).contains($0) ? .heading($0) : nil } ?? .paragraph
             let block = tag == "P" || tag == "DIV" || kind != .paragraph
             if block { flush() }
+            let childBlockStart = blocks.count
             var formats = style
             if tag == "B" || tag == "STRONG" || node.style.object?.fontWeight.string == "bold" ||
                 node.style.object?.fontWeight.string == "700" { formats.insert(.bold) }
             if tag == "I" || tag == "EM" || node.style.object?.fontStyle.string == "italic" { formats.insert(.italic) }
             if tag == "S" || tag == "STRIKE" || tag == "DEL" ||
                 node.style.object?.textDecorationLine.string?.split(separator: " ").contains("line-through") == true { formats.insert(.strikethrough) }
-            // Native commands may explicitly cancel inherited formatting.
             if node.style.object?.fontWeight.string == "normal" { formats.remove(.bold) }
             if node.style.object?.fontStyle.string == "normal" { formats.remove(.italic) }
             if let children = node.childNodes.object {
@@ -295,24 +405,22 @@ import PackdownCore
                     if let child = children[i].object { walk(child, style: formats) }
                 }
             }
-            if block { flush(true, kind: kind) }
+            // Chrome can wrap an inserted list in the paragraph it replaced.
+            // That wrapper is not an additional empty paragraph.
+            if block { flush(blocks.count == childBlockStart, kind: kind) }
         }
-        if let nodes = editor.childNodes.object {
+        if let nodes = parent.childNodes.object {
             for i in 0..<Int(nodes.length.number ?? 0) {
                 if let node = nodes[i].object {
-                    // Ignore only the formatting newline between renderer-
-                    // generated block elements, not text inside a paragraph.
                     if node.nodeType.number == 3, node.nodeValue.string == "\n",
                        node.previousSibling.object?.nodeType.number == 1,
                        node.nextSibling.object?.nodeType.number == 1 { continue }
-                    walk(node, style: [])
+                    walk(node, style: style)
                 }
             }
         }
         flush()
-        // Empty editor represents an empty document, not an empty paragraph.
-        if blocks.count == 1 && blocks[0].kind == .paragraph && blocks[0].inlines.isEmpty { blocks.removeAll() }
-        return MarkdownDocument(blocks: blocks)
+        return blocks
     }
 }
 #endif

@@ -65,7 +65,7 @@ function renderBlock(source, level = 0) {
             if (next === '\n') {
                 buffer += '<br>'; flush(); i += 2; continue;
             }
-            if ('*_~\\#-='.includes(next)) {
+            if ('*_~\\#-=+.)'.includes(next)) {
                 buffer += next; i += 2; continue;
             }
         }
@@ -88,28 +88,121 @@ function renderBlock(source, level = 0) {
     return html + '</' + tag + '>';
 }
 
+// Columns, not UTF-16 offsets, determine list nesting.
+function indentation(line, column = 0, target = Infinity) {
+    let i = 0;
+    while (column < target && (line[i] === ' ' || line[i] === '\t')) {
+        column += line[i++] === '\t' ? 4 - column % 4 : 1;
+    }
+    return [i, column];
+}
+function markerAt(line, column = 0) {
+    const [i, indent] = indentation(line,column);
+    const m = /^(?:([0-9]{1,9})([.)])|([-+*]))(?=[ \t]|$)/.exec(line.slice(i));
+    if (!m) return null;
+    if (/^(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,})[ \t]*$/.test(line.slice(i))) return null;
+    const marker = m[2] || m[3], ordered = m[1] != null, start = ordered ? +m[1] : 1;
+    const rest = line.slice(i+m[0].length), markerEnd = indent + m[0].length;
+    const [padding, paddingEnd] = indentation(rest,markerEnd);
+    const empty = padding === rest.length, excess = paddingEnd - markerEnd > 4;
+    return {marker,ordered,start,indent,empty,contentIndent:empty||excess?markerEnd+1:paddingEnd,
+        content:rest.slice(excess&&!empty?1:padding)};
+}
+const atx = line => /^ {0,3}(#{1,6})(?:[ \t]+|$)([\s\S]*)$/.exec(line);
+const setext = line => /^ {0,3}(=+|-+)[ \t]*$/.exec(line);
+
 export function renderMarkdown(source) {
     if (typeof source !== 'string') throw new TypeError('Markdown must be a string.');
-    const paragraphs = [];
-    let lines = [];
+    const output = [], lists = [];
+    let lines = [], blank = false;
+    const top = () => lists.at(-1);
+    const append = (html,paragraph=false) => (top()?.item ?? output).push([html,paragraph]);
     const flush = (level = 0) => {
         if (lines.length) {
             const text = lines.join('\n');
-            paragraphs.push(renderBlock(level ? text.replace(/^[ \t]+|[ \t]+$/g, '') : text, level));
+            append(renderBlock(level ? text.replace(/^[ \t]+|[ \t]+$/g, '') : text, level),!level);
             lines = [];
         }
     };
-    for (const line of source.split(/\r\n|\r|\n/)) {
-        const atx = /^ {0,3}(#{1,6})(?:[ \t]+|$)([\s\S]*)$/.exec(line);
-        const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(line);
-        if (atx) {
+    const endItem = () => { const frame=top(); frame.items.push(frame.item); frame.item=[]; };
+    const closeList = () => {
+        endItem();
+        const {ordered,start,loose,items} = lists.pop(), tag=ordered?'ol':'ul';
+        let html='<'+tag+(ordered&&start!==1?' start="'+start+'"':'')+'>\n';
+        for (const item of items) {
+            html+='<li>';
+            if(item.length) {
+                if(loose||!item[0][1])html+='\n';
+                html+=item.map(([text,p])=>p&&!loose?text.slice(3,-4):text).join('\n');
+                if(loose||!item.at(-1)[1])html+='\n';
+            }
+            html+='</li>\n';
+        }
+        append(html+'</'+tag+'>');
+    };
+    const beginList = (m,base) => lists.push({...m,base,loose:false,items:[],item:[]});
+    const fitting = m => {
+        for(let i=lists.length-1;i>=0;i--) {
+            const f=lists[i];
+            if(m.indent>=f.contentIndent)return m.indent<=f.contentIndent+3;
+            if(m.indent>=f.base&&m.indent<=f.base+3)return true;
+        }
+        return m.indent<=3;
+    };
+    const interrupts = line => {
+        const m=markerAt(line);
+        return m&&fitting(m)&&(lists.length||(!m.empty&&(!m.ordered||m.start===1)));
+    };
+    const content = line => {
+        if (!top()) return line;
+        const [i,width]=indentation(line,0,top().contentIndent);
+        return width>=top().contentIndent?line.slice(i):line;
+    };
+    const startBlock = raw => {
+        let line=raw,column=0;
+        for(;;) {
+            const m=markerAt(line,column), [,indent]=indentation(line,column);
+            let opened=false;
+            while(top()) {
+                const f=top();
+                if(m&&m.indent>=f.contentIndent&&m.indent<=f.contentIndent+3){
+                    if(blank)f.loose=true;
+                    beginList(m,f.contentIndent);opened=true;break;
+                }
+                if(m&&m.indent<f.contentIndent&&m.indent>=f.base&&m.indent<=f.base+3&&m.marker===f.marker&&m.ordered===f.ordered){
+                    if(blank)f.loose=true;
+                    endItem();f.contentIndent=m.contentIndent;opened=true;break;
+                }
+                if(indent>=f.contentIndent){
+                    if(blank)f.loose=true;
+                    blank=false;return [column?line:content(line),false];
+                }
+                closeList();
+            }
+            if(!opened&&!top()&&m&&m.indent<=3){beginList(m,0);opened=true;}
+            blank=false;
+            if(!opened)return [line,false];
+            line=m.content;column=m.contentIndent;
+            if(m.empty)return [line,true];
+            if(!markerAt(line,column))return [line,false];
+        }
+    };
+    for (const raw of source.split(/\r\n|\r|\n/)) {
+        if (/^[ \t]*$/.test(raw)) {flush();blank=!!top();continue;}
+        if(lines.length){
+            const adjusted=content(raw);
+            const underline=top()&&adjusted===raw?null:setext(adjusted);
+            if(underline){flush(underline[1][0]==='='?1:2);continue;}
+            if(!atx(adjusted)&&!interrupts(raw)){lines.push(adjusted);continue;}
             flush();
-            paragraphs.push(renderBlock(atx[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''), atx[1].length));
-        } else if (underline && lines.length) {
-            flush(underline[1][0] === '=' ? 1 : 2);
-        } else if (/^[ \t]*$/.test(line)) flush();
+        }
+        const [line,empty]=startBlock(raw);
+        if(empty)continue;
+        const heading=atx(line);
+        if(heading)append(renderBlock(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''),heading[1].length));
         else lines.push(line);
     }
     flush();
-    return paragraphs.join('\n');
+    while(top())closeList();
+    return output.map(([html])=>html).join('\n');
 }

@@ -240,7 +240,7 @@
     "name" : "HTML in bold"
   },
   {
-    "html" : "<h2>Title</h2>\n<p>- Item &gt; Quote</p>\n<p>`code` [link](https://example.org)</p>",
+    "html" : "<h2>Title</h2>\n<ul>\n<li>Item &gt; Quote</li>\n</ul>\n<p>`code` [link](https://example.org)</p>",
     "markdown" : "## Title\n- Item\n> Quote\n\n`code` [link](https://example.org)",
     "name" : "Heading followed by unsupported blocks"
   },
@@ -535,7 +535,7 @@
     "name" : "Generated 033"
   },
   {
-    "html" : "<p><em>*́</em> ́\\ * &́__</p>\n<p> ́*<strong>​\\ <em>__</em></strong>  &lt;a&lt;**&́__  *a​ _</p>",
+    "html" : "<p><em>*́</em> ́\\</p>\n<ul>\n<li>&́__</li>\n</ul>\n<p> ́*<strong>​\\ <em>__</em></strong>  &lt;a&lt;**&́__  *a​ _</p>",
     "markdown" : "**́* ́\\\r* &́__\r\r ́***​\\ ***__*****  <a<**&́__  *a​\r_",
     "name" : "Generated 034"
   },
@@ -625,7 +625,7 @@
     "name" : "Generated 051"
   },
   {
-    "html" : "<p>* a   ́&́_ _***́ ​ é&amp; *<strong>a \\*́\\b</strong>&́ <em>__</em>  </p>",
+    "html" : "<ul>\n<li>a   ́&́_ _***́ ​ é&amp; *<strong>a \\*́\\b</strong>&́ <em>__</em>  </li>\n</ul>",
     "markdown" : "* a   ́&́_ _***́\n​\ré&\r\n***a\r\n\\\\*́\\b**&́ *__*  ",
     "name" : "Generated 052"
   },
@@ -1138,5 +1138,140 @@
     "html" : "<p><strong>A<em>B</em> C</strong></p>",
     "markdown" : "**A*B* C**",
     "name" : "Bold and italic without whitespace"
+  },
+  {
+    "name" : "Unordered list",
+    "markdown" : "- A\n- B",
+    "html" : "<ul>\n<li>A</li>\n<li>B</li>\n</ul>"
+  },
+  {
+    "name" : "Asterisk list",
+    "markdown" : "* A\n* **B**",
+    "html" : "<ul>\n<li>A</li>\n<li><strong>B</strong></li>\n</ul>"
+  },
+  {
+    "name" : "Plus list",
+    "markdown" : "+ A\n+ B",
+    "html" : "<ul>\n<li>A</li>\n<li>B</li>\n</ul>"
+  },
+  {
+    "name" : "Ordered list starts at three",
+    "markdown" : "3. Three\n4. Four",
+    "html" : "<ol start=\"3\">\n<li>Three</li>\n<li>Four</li>\n</ol>"
+  },
+  {
+    "name" : "Ordered parentheses",
+    "markdown" : "1) First\n2) Second",
+    "html" : "<ol>\n<li>First</li>\n<li>Second</li>\n</ol>"
+  },
+  {
+    "name" : "Ordered zero",
+    "markdown" : "0. Zero\n1. One",
+    "html" : "<ol start=\"0\">\n<li>Zero</li>\n<li>One</li>\n</ol>"
+  },
+  {
+    "name" : "Ordered marker length limit",
+    "markdown" : "1234567890. Text",
+    "html" : "<p>1234567890. Text</p>"
+  },
+  {
+    "name" : "Nested mixed lists",
+    "markdown" : "- A\n  1. B\n  2. C\n- D",
+    "html" : "<ul>\n<li>A\n<ol>\n<li>B</li>\n<li>C</li>\n</ol>\n</li>\n<li>D</li>\n</ul>"
+  },
+  {
+    "name" : "Three nesting levels",
+    "markdown" : "1. A\n   - B\n     - C\n2. D",
+    "html" : "<ol>\n<li>A\n<ul>\n<li>B\n<ul>\n<li>C</li>\n</ul>\n</li>\n</ul>\n</li>\n<li>D</li>\n</ol>"
+  },
+  {
+    "name" : "Compact nesting",
+    "markdown" : "- - nested",
+    "html" : "<ul>\n<li>\n<ul>\n<li>nested</li>\n</ul>\n</li>\n</ul>"
+  },
+  {
+    "name" : "Loose list",
+    "markdown" : "- A\n\n- B",
+    "html" : "<ul>\n<li>\n<p>A</p>\n</li>\n<li>\n<p>B</p>\n</li>\n</ul>"
+  },
+  {
+    "name" : "Multiple paragraphs in one item",
+    "markdown" : "- A\n\n  B",
+    "html" : "<ul>\n<li>\n<p>A</p>\n<p>B</p>\n</li>\n</ul>"
+  },
+  {
+    "name" : "List item continuation",
+    "markdown" : "- A\n  continuation\n  next",
+    "html" : "<ul>\n<li>A continuation next</li>\n</ul>"
+  },
+  {
+    "name" : "Lazy list continuation",
+    "markdown" : "- A\ncontinuation",
+    "html" : "<ul>\n<li>A continuation</li>\n</ul>"
+  },
+  {
+    "name" : "List hard break",
+    "markdown" : "- A  \n  next",
+    "html" : "<ul>\n<li>A<br>next</li>\n</ul>"
+  },
+  {
+    "name" : "List continued emphasis",
+    "markdown" : "- **A\n  next**",
+    "html" : "<ul>\n<li><strong>A next</strong></li>\n</ul>"
+  },
+  {
+    "name" : "List interrupts paragraph",
+    "markdown" : "Intro\n- A\n- B\n\nAfter",
+    "html" : "<p>Intro</p>\n<ul>\n<li>A</li>\n<li>B</li>\n</ul>\n<p>After</p>"
+  },
+  {
+    "name" : "Non-one ordered marker does not interrupt",
+    "markdown" : "Intro\n2. A",
+    "html" : "<p>Intro 2. A</p>"
+  },
+  {
+    "name" : "One ordered marker interrupts",
+    "markdown" : "Intro\n1. A",
+    "html" : "<p>Intro</p>\n<ol>\n<li>A</li>\n</ol>"
+  },
+  {
+    "name" : "Different bullet styles create separate lists",
+    "markdown" : "- A\n+ B",
+    "html" : "<ul>\n<li>A</li>\n</ul>\n<ul>\n<li>B</li>\n</ul>"
+  },
+  {
+    "name" : "Empty list item",
+    "markdown" : "-\n- A",
+    "html" : "<ul>\n<li></li>\n<li>A</li>\n</ul>"
+  },
+  {
+    "name" : "Heading inside list",
+    "markdown" : "- # Heading\n  - **nested**",
+    "html" : "<ul>\n<li>\n<h1>Heading</h1>\n<ul>\n<li><strong>nested</strong></li>\n</ul>\n</li>\n</ul>"
+  },
+  {
+    "name" : "Setext inside item",
+    "markdown" : "- A\n  ---",
+    "html" : "<ul>\n<li>\n<h2>A</h2>\n</li>\n</ul>"
+  },
+  {
+    "name" : "Escaped list prefix",
+    "markdown" : "\\- A\n\n\\+ B\n\n1\\. C\n\n2\\) D",
+    "html" : "<p>- A</p>\n<p>+ B</p>\n<p>1. C</p>\n<p>2) D</p>"
+  },
+  {
+    "name" : "Empty list marker after paragraph is Setext",
+    "markdown" : "Title\n-",
+    "html" : "<h2>Title</h2>"
+  },
+  {
+    "name" : "Thematic rule remains unsupported",
+    "markdown" : "Title\n- - -",
+    "html" : "<p>Title - - -</p>"
+  },
+  {
+    "name" : "Inert list content",
+    "markdown" : "- <script>&",
+    "html" : "<ul>\n<li>&lt;script&gt;&amp;</li>\n</ul>"
   }
 ]

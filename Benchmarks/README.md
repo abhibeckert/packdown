@@ -60,5 +60,20 @@ The parser now resolves nested inline delimiters within the current block.
 
 Peak process RSS: 8,028,160 bytes (7.66 MiB), including the benchmark harness.
 
+## 30 December 2026 — nested lists
+
+Same host, compiler, fixture and optimized build; 65% CPU idle before the
+run, no concurrent builds or tests, no thermal or performance warnings.
+The original fixture is unchanged and contains no lists, measuring the
+cost of recognizing list boundaries in ordinary Markdown.
+
+| Input bytes | Iterations | Parse median / p95 | HTML median / p95 | Direct HTML median / p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 926 | 100 | 0.103 / 0.124 ms | 0.037 / 0.043 ms | 0.133 / 0.172 ms |
+| 11,598 | 60 | 1.280 / 1.741 ms | 0.455 / 0.525 ms | 1.659 / 2.241 ms |
+| 115,998 | 25 | 13.584 / 14.581 ms | 4.701 / 5.242 ms | 17.075 / 20.716 ms |
+
+Peak process RSS: 7,897,088 bytes (7.53 MiB), including the benchmark harness.
+
 Run `Tools/benchmark.sh` separately from correctness tests. Compare like
 measurements and record the platform, compiler, fixture and build configuration.

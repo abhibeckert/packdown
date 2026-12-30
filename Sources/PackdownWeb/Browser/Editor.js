@@ -56,6 +56,38 @@ function formatIcon(action) {
     return svg;
 }
 
+function listIcon(type) {
+    const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 100 68');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('focusable','false');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('fill','currentColor');
+    path.setAttribute('d','M34 5H100V14H34Z M34 30H100V39H34Z M34 55H100V64H34Z');
+    svg.append(path);
+    const glyph=document.createElementNS(ns,'path');
+    glyph.setAttribute('fill','currentColor');
+    if(type==='ordered') glyph.setAttribute('d','M10 0H17V19H10V7L6 10V3Z M5 27Q5 22 14 22Q23 22 23 29Q23 34 13 39H23V44H5V39Q17 32 17 29Q17 27 14 27Q11 27 11 30H5Z M5 48H22V53L16 57Q23 57 23 63Q23 68 14 68Q8 68 5 65V60Q9 63 14 63Q17 63 17 61Q17 59 11 59V55L16 52H5Z');
+    else glyph.setAttribute('d','M6 3H19V16H6Z M6 28H19V41H6Z M6 53H19V66H6Z');
+    glyph.dataset.listGlyph = type;
+    svg.append(glyph);
+    return svg;
+}
+
+function indentIcon(action) {
+    const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 100 68');
+    svg.setAttribute('data-markdown-format-icon','');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('focusable','false');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('fill','currentColor');
+    path.setAttribute('d','M0 0H100V8H0Z M42 20H100V28H42Z M42 40H100V48H42Z M0 60H100V68H0Z '+
+        (action==='indent'?'M4 18L31.7128 34L4 50Z':'M31.7128 18L4 34L31.7128 50Z'));
+    svg.append(path);
+    return svg;
+}
+
 function modeFrame() {
     const frame = document.createElement('span');
     frame.setAttribute('data-markdown-mode-frame','');
@@ -128,6 +160,10 @@ export class PackdownEditor extends HTMLElement {
                block elements is only HTML source formatting. */
             packdown-editor [data-markdown-editor] :is(h1,h2,h3,h4,h5,h6) {white-space:pre-wrap;}
             packdown-editor [data-markdown-editor] p {white-space:pre-wrap;margin-block:0 var(--markdown-paragraph-margin,1em)}
+            packdown-editor [data-markdown-editor] :is(ul,ol) {padding-inline-start:1.6em;margin-block:0 var(--markdown-paragraph-margin,1em)}
+            packdown-editor [data-markdown-editor] li {white-space:pre-wrap}
+            packdown-editor [data-markdown-editor] li > :is(ul,ol) {margin-block:0}
+            packdown-editor [data-markdown-editor] li > :last-child {margin-block-end:0}
             packdown-editor [data-markdown-editor] > :first-child {margin-block-start:0}
             packdown-editor [data-markdown-toolbar] {
                 --markdown-toolbar-row-height:calc(128 * var(--markdown-mark-unit) + .75rem);
@@ -140,7 +176,9 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-collapsed-width:calc(var(--markdown-mark-width) + 2 * var(--markdown-switch-gutter));
                 --markdown-close-width:1.9rem;
                 --markdown-segment-width:calc(var(--markdown-segment-ink) + var(--markdown-switch-gutter));
-                --markdown-format-button-width:calc(62.11 * var(--markdown-mark-unit) + 1.6rem);
+                --markdown-format-button-width:calc(62.11 * var(--markdown-mark-unit) + 1.3rem);
+                --markdown-list-segment-width:calc(128 * var(--markdown-mark-unit) + .3rem);
+                --markdown-indent-button-width:calc(100 * var(--markdown-mark-unit) + .4rem + 1.5px);
                 --markdown-slide-duration:200ms;
                 --markdown-slide:var(--markdown-slide-duration) ease;
                 position:absolute;top:0;right:0;z-index:2;
@@ -170,7 +208,7 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-toolbar] button[data-markdown-action] {
                 display:inline-flex;align-items:center;justify-content:center;gap:.6em;
                 border:0;box-shadow:none;background:transparent;color:inherit;
-                font:inherit;line-height:1.2;min-width:0;margin:0;padding:0 .8rem;
+                font:inherit;line-height:1.2;min-width:0;margin:0;padding:0 .65rem;
                 box-sizing:border-box;height:var(--markdown-toolbar-row-height);
                 border-radius:3px;cursor:pointer;
             }
@@ -217,21 +255,75 @@ export class PackdownEditor extends HTMLElement {
             }
             packdown-editor [data-markdown-formatting] {
                 display:flex;justify-content:flex-end;flex:none;overflow:hidden;
-                --markdown-format-width:calc(2 * var(--markdown-format-button-width));
+                --markdown-list-width:var(--markdown-format-button-width);
+                --markdown-strike-count:0;
+                --markdown-indent-width:0px;
+                --markdown-format-width:calc((2 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
                 width:var(--markdown-format-width);height:var(--markdown-toolbar-row-height);
                 transition:width var(--markdown-slide),height var(--markdown-slide);
             }
             packdown-editor [data-markdown-formatting]:has([data-markdown-action=strikeThrough]:not([inert])) {
-                --markdown-format-width:calc(3 * var(--markdown-format-button-width));
+                --markdown-strike-count:1;
             }
             packdown-editor [data-markdown-formatting] > button {flex:none;width:var(--markdown-format-button-width)}
             /* Keep the contextual control in the same flex strip. Its actual
                hit area expands with the strip, moving B and I continuously. */
-            packdown-editor [data-markdown-formatting] > button[data-markdown-action=strikeThrough] {
+            packdown-editor [data-markdown-formatting]:has([data-markdown-action=indent]:not([inert])) {
+                --markdown-indent-width:calc(2 * var(--markdown-indent-button-width));
+            }
+            packdown-editor [data-markdown-formatting] > button:is([data-markdown-action=strikeThrough],[data-markdown-action=indent],[data-markdown-action=outdent]) {
                 padding:0;overflow:hidden;transition:width var(--markdown-slide);
             }
-            packdown-editor [data-markdown-formatting] > button[data-markdown-action=strikeThrough][inert] {width:0}
+            /* Two separate hit targets form one compact visual indentation pair.
+               Put the spare space on the outside, with a 4px gap at the seam. */
+            packdown-editor [data-markdown-formatting] > button:is([data-markdown-action=indent],[data-markdown-action=outdent]) {
+                width:var(--markdown-indent-button-width);
+            }
+            packdown-editor [data-markdown-formatting] > button[data-markdown-action=outdent] {justify-content:flex-end}
+            packdown-editor [data-markdown-formatting] > button[data-markdown-action=indent] {justify-content:flex-start}
+            packdown-editor [data-markdown-action=outdent] > svg {margin-right:2px}
+            packdown-editor [data-markdown-action=indent] > svg {margin-left:2px}
+            packdown-editor [data-markdown-formatting] > button:is([data-markdown-action=strikeThrough],[data-markdown-action=indent],[data-markdown-action=outdent])[inert] {width:0}
             packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:0}
+            packdown-editor [data-markdown-formatting]:has([data-markdown-list][data-expanded]) {
+                --markdown-list-width:calc(2 * var(--markdown-list-segment-width));
+            }
+            packdown-editor [data-markdown-list] {
+                position:relative;display:flex;flex:none;align-items:center;overflow:hidden;
+                width:var(--markdown-list-width);height:var(--markdown-toolbar-row-height);
+                transition:width var(--markdown-slide);isolation:isolate;
+            }
+            packdown-editor [data-markdown-list] > button {
+                border:0;box-shadow:none;background:transparent;color:inherit;padding:0;
+                display:flex;flex:none;align-items:center;justify-content:center;overflow:hidden;
+                position:relative;z-index:1;width:var(--markdown-list-segment-width);
+                height:100%;min-width:0;cursor:pointer;transition:width var(--markdown-slide),color 120ms ease;
+            }
+            packdown-editor [data-markdown-list] > button[disabled] {opacity:.45;cursor:default}
+            packdown-editor [data-markdown-list] > button > svg {
+                pointer-events:none;flex:none;width:auto;height:calc(68 * var(--markdown-mark-unit));
+            }
+            packdown-editor [data-markdown-list]:not([data-expanded]) > button[value=unordered] {width:var(--markdown-format-button-width)}
+            packdown-editor [data-markdown-list]:not([data-expanded]) > button[value=ordered] {width:0}
+            packdown-editor [data-markdown-list]::before {
+                content:"";position:absolute;z-index:0;pointer-events:none;
+                left:0;top:.375rem;bottom:.375rem;width:var(--markdown-list-segment-width);
+                border-radius:var(--markdown-frame-radius);background:currentColor;
+                transform:translateX(0);transition:transform var(--markdown-slide);visibility:hidden;
+            }
+            packdown-editor [data-markdown-list][data-expanded]::before {visibility:visible}
+            packdown-editor [data-markdown-list][value=unordered]::before {transform:translateX(0);border-radius:var(--markdown-frame-radius) 0 0 var(--markdown-frame-radius)}
+            packdown-editor [data-markdown-list][value=ordered]::before {transform:translateX(100%);border-radius:0 var(--markdown-frame-radius) var(--markdown-frame-radius) 0}
+            packdown-editor [data-markdown-list][data-expanded]::after {
+                content:"";position:absolute;inset:.375rem 0;z-index:2;pointer-events:none;
+                border:var(--markdown-frame-stroke) solid currentColor;border-radius:var(--markdown-frame-radius);
+            }
+            packdown-editor [data-markdown-list][data-expanded] > button[aria-checked=true] {
+                color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface));
+            }
+            @container (max-width:260px) {
+                packdown-editor [data-markdown-formatting] {--markdown-format-button-width:calc(128 * var(--markdown-mark-unit) + .3rem)}
+            }
             packdown-editor [data-markdown-mode] {
 
                 --packdown-switch-text:var(--markdown-toolbar-color,ButtonText);
@@ -358,7 +450,8 @@ export class PackdownEditor extends HTMLElement {
             @media (prefers-reduced-motion:reduce) {
                 packdown-editor :is([data-markdown-menu-content],[data-markdown-chevron],[data-markdown-formatting],[data-markdown-action=menu],[data-markdown-mode] > button),
                 packdown-editor [data-markdown-toolbar] button[data-markdown-action=menu],
-                packdown-editor [data-markdown-formatting] > button[data-markdown-action=strikeThrough],
+                packdown-editor [data-markdown-formatting] > button:is([data-markdown-action=strikeThrough],[data-markdown-action=indent],[data-markdown-action=outdent]),
+                packdown-editor [data-markdown-list],packdown-editor [data-markdown-list] > button,packdown-editor [data-markdown-list]::before,
                 packdown-editor [data-markdown-mode-highlight],
                 packdown-editor [data-mode-copy],
                 packdown-editor [data-markdown-mode] > button::after,
@@ -388,7 +481,7 @@ export class PackdownEditor extends HTMLElement {
             <div data-markdown-menu role="toolbar" aria-label="Formatting tools" hidden>
                 <div data-markdown-menu-content>
                     <div data-markdown-actions inert>
-                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button></div>
+                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
                         <packdown-switch data-markdown-mode label="Editor mode"></packdown-switch>
                     </div>
                 </div>
@@ -414,8 +507,26 @@ export class PackdownEditor extends HTMLElement {
             content.addEventListener('blur',()=>this.clearStrikeRetention());
         }
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
-            button.append(formatIcon(button.dataset.markdownAction));
+            const action=button.dataset.markdownAction;
+            button.append(['indent','outdent'].includes(action)?indentIcon(action):formatIcon(action));
         }
+        this.listSwitch=this.root.querySelector('[data-markdown-list]');
+        this.listSwitch.allowEmptySelection=true;
+        this.listSwitch.options=[
+            {value:'unordered',label:'Bulleted list',icon:listIcon('unordered')},
+            {value:'ordered',label:'Numbered list',icon:listIcon('ordered')}
+        ];
+        this.listSwitch.addEventListener('input',event=>event.stopPropagation());
+        this.listSwitch.addEventListener('change',event=>{
+            event.stopPropagation();
+            const value=this.listSwitch.value||'none';
+            if(this.mode==='markdown')this.applySourceList(value);
+            else this.root.packdownApplyList?.(this.root,value);
+        });
+        this.root.packdownUpdateList=value=>this.updateList(value);
+        this.root.packdownUpdateIndent=(available,increase,decrease)=>this.updateIndent(available,increase,decrease);
+        this.updateList('none');
+        this.updateIndent(false,false,false);
         this.modeSwitch.options = [
             {value:'rich',label:'Rich Text',icon:modeIcon('rich')},
             {value:'markdown',label:'Markdown',icon:modeIcon('markdown')}
@@ -445,14 +556,15 @@ export class PackdownEditor extends HTMLElement {
         // Sample Shift when an animation is triggered, just like macOS's
         // slow-motion transitions. Keep that speed for the whole motion.
         this.root.addEventListener('click', event => {
-            if (event.target.closest?.('[data-markdown-action=menu], [data-markdown-mode] > button')) {
+            if (event.target.closest?.('[data-markdown-action=menu], [data-markdown-mode] > button, [data-markdown-list] > button')) {
                 toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
             }
             const format = event.target.closest?.('[data-markdown-formatting] > button')?.dataset.markdownAction;
             if (this.mode === 'markdown' && format) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                this.toggleSourceFormat(format);
+                if(format==='indent'||format==='outdent')this.changeSourceIndent(format==='outdent');
+                else this.toggleSourceFormat(format);
             }
         },true);
         this.root.addEventListener('keydown', event => {
@@ -463,6 +575,7 @@ export class PackdownEditor extends HTMLElement {
         },true);
         this.sourceEditor.addEventListener('keydown',event => {
             if (event.isComposing) return;
+            if (this.sourceListKey(event)) return;
             const key = event.key.toLowerCase();
             if (['b','i'].includes(key) && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -628,6 +741,144 @@ export class PackdownEditor extends HTMLElement {
         this.root.querySelector('[data-markdown-action=menu]').setAttribute('aria-expanded','false');
     }
 
+    updateList(value) {
+        const selected=value==='none'?'':value;
+        if(this.listSwitch.value!==selected)this.listSwitch.value=selected;
+        this.listSwitch.toggleAttribute('data-expanded',!!selected);
+        for(const button of this.listSwitch.querySelectorAll('button')){
+            button.inert=!selected&&button.value==='ordered';
+        }
+    }
+
+    // The commands are independent of the list-type switch. Other block
+    // types can supply their own capabilities as their syntax is added.
+    updateIndent(available,increase,decrease) {
+        this.indentState={available,increase,decrease};
+        for(const [action,enabled] of [['indent',increase],['outdent',decrease]]){
+            const button=this.root.querySelector('[data-markdown-action='+action+']');
+            button.inert=!available;
+            button.disabled=!enabled||this.hasAttribute('disabled')||this.hasAttribute('readonly');
+        }
+    }
+
+    sourceLines() {
+        const {value,selectionStart,selectionEnd}=this.sourceEditor;
+        const start=selectionStart===0?0:value.lastIndexOf('\n',selectionStart-1)+1;
+        const last=Math.max(selectionStart,selectionEnd-1);
+        const next=value.indexOf('\n',last);
+        const end=next<0?value.length:next;
+        const lines=value.slice(start,end).split('\n');
+        return {start,end,lines,selectionStart,selectionEnd};
+    }
+
+    sourceListMarker(line) {
+        return /^(\s*)(?:(\d{1,9})([.)])|([-+*]))(?:[ \t]+|$)/.exec(line);
+    }
+
+    syncSourceList() {
+        const kinds=this.sourceLines().lines.map(line=>{
+            const marker=this.sourceListMarker(line);
+            return marker?(marker[2]?'ordered':'unordered'):'none';
+        });
+        this.updateList(kinds.every(kind=>kind===kinds[0])?kinds[0]:'none');
+        const {start,lines}=this.sourceLines(), marker=this.sourceListMarker(lines[0]);
+        const previous=marker?this.previousSourceMarker(start,marker[1].length):null;
+        this.updateIndent(!!marker,!!marker&&previous?.[1].length===marker[1].length,!!marker);
+    }
+
+    replaceSourceLines(start,end,text,first,last=first) {
+        const source=this.sourceEditor;
+        if(source.disabled||source.readOnly)return;
+        source.focus();source.setSelectionRange(start,end);
+        const before=source.value;
+        document.execCommand('insertText',false,text);
+        if(source.value===before)source.setRangeText(text,start,end,'end');
+        source.setSelectionRange(first,last);
+        if(this.output.value!==source.value)source.dispatchEvent(new Event('input',{bubbles:true}));
+        this.syncSourceFormats();
+    }
+
+    applySourceList(kind) {
+        const {start,end,lines,selectionStart,selectionEnd}=this.sourceLines();
+        let number=1, firstDelta=0;
+        let edited=lines.map((line,i)=>{
+            const marker=this.sourceListMarker(line), indent=marker?.[1]??(/^\s*/.exec(line)[0]);
+            const body=line.slice(marker?.[0].length??indent.length);
+            // Preserve an existing ordered list's first number on conversion.
+            if(i===0&&kind==='ordered'&&marker?.[2])number=+marker[2];
+            const prefix=kind==='ordered'?(number++)+'. ':kind==='unordered'?'- ':'';
+            const result=indent+prefix+body;
+            const delta=result.length-line.length;
+            if(i===0)firstDelta=delta;
+            return result;
+        }).join('\n');
+        // A bare line immediately after a list item is a lazy continuation,
+        // not an independent paragraph. Separate removed items from siblings.
+        let beforeGap='',afterGap='';
+        if(kind==='none'&&lines.some(line=>this.sourceListMarker(line))){
+            const value=this.sourceEditor.value;
+            if(start>0&&value.slice(0,start-1).split('\n').at(-1)?.trim())beforeGap='\n';
+            if(end<value.length&&value.slice(end+1).split('\n')[0]?.trim())afterGap='\n';
+        }
+        edited=beforeGap+edited+afterGap;
+        const first=Math.max(start+beforeGap.length,selectionStart+firstDelta+beforeGap.length);
+        this.replaceSourceLines(start,end,edited,first,
+            selectionStart===selectionEnd?first:Math.max(first,selectionEnd+edited.length-(end-start)-afterGap.length));
+    }
+
+    previousSourceMarker(start,indent,parentOnly=false) {
+        const lines=this.sourceEditor.value.slice(0,start).split('\n');
+        for(let i=lines.length-1;i>=0;i--){
+            const line=lines[i], marker=this.sourceListMarker(line);
+            if(marker){
+                if(marker[1].length<indent||(!parentOnly&&marker[1].length===indent))return marker;
+            } else if(line.trim() && /^\s*/.exec(line)[0].length<indent) break;
+        }
+        return null;
+    }
+
+    sourceListKey(event) {
+        const {start,end,lines,selectionStart,selectionEnd}=this.sourceLines();
+        const marker=this.sourceListMarker(lines[0]);
+        if(!marker||this.sourceEditor.readOnly||this.sourceEditor.disabled)return false;
+        if(event.key==='Enter'&&selectionStart===selectionEnd&&lines.length===1){
+            event.preventDefault();
+            const body=lines[0].slice(marker[0].length), indent=marker[1];
+            if(!body.trim()&&!event.shiftKey){
+                const parent=this.previousSourceMarker(start,indent.length,true);
+                const prefix=parent?parent[1]+(parent[2]?(+parent[2]+1)+parent[3]:parent[4])+' ':'';
+                this.replaceSourceLines(start,end,prefix,start+prefix.length);
+            } else {
+                const prefix=event.shiftKey?'  \n'+' '.repeat(marker[0].length):
+                    '\n'+indent+(marker[2]?(+marker[2]+1)+marker[3]:marker[4])+' ';
+                this.replaceSourceLines(selectionStart,selectionEnd,prefix,selectionStart+prefix.length);
+            }
+            return true;
+        }
+        if(event.key==='Tab'){
+            event.preventDefault();
+            this.changeSourceIndent(event.shiftKey);
+            return true;
+        }
+        return false;
+    }
+
+    changeSourceIndent(decrease) {
+        const {start,end,lines,selectionStart,selectionEnd}=this.sourceLines();
+        const marker=this.sourceListMarker(lines[0]);
+        if(!marker||this.sourceEditor.readOnly||this.sourceEditor.disabled)return;
+        const indent=marker[1].length, previous=this.previousSourceMarker(start,indent,decrease);
+        if(decrease&&indent===0){this.applySourceList('none');return;}
+        if(!decrease&&(!previous||previous[1].length!==indent))return;
+        const width=decrease?Math.min(indent,indent-(previous?.[1].length??0)):
+            previous[0].length-previous[1].length;
+        const changed=lines.map(line=>decrease?line.slice(Math.min(width,/^ */.exec(line)[0].length)):' '.repeat(width)+line);
+        const edited=changed.join('\n'), first=changed[0].length-lines[0].length;
+        const from=Math.max(start,selectionStart+first);
+        this.replaceSourceLines(start,end,edited,from,
+            selectionStart===selectionEnd?from:Math.max(from,selectionEnd+edited.length-(end-start)));
+    }
+
     sourceFormatEdit(action) {
         const source = this.sourceEditor;
         const {value,selectionStart:start,selectionEnd:end} = source;
@@ -703,8 +954,10 @@ export class PackdownEditor extends HTMLElement {
 
     syncSourceFormats() {
         if (this.mode !== 'markdown') return;
+        this.syncSourceList();
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const command = button.dataset.markdownAction;
+            if(command==='indent'||command==='outdent')continue;
             const active = this.sourceFormatEdit(command).active;
             button.setAttribute('aria-pressed',String(active));
             if (command === 'strikeThrough') {
@@ -752,6 +1005,8 @@ export class PackdownEditor extends HTMLElement {
         } else {
             const changed = this.sourceEditor.value !== this.sourceAtOpen;
             this.root.dataset.editorMode = 'rich';
+            this.updateList('none');
+            this.updateIndent(false,false,false);
             for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
                 button.setAttribute('aria-pressed','false');
                 if (button.dataset.markdownAction === 'strikeThrough') button.inert = true;
@@ -809,9 +1064,13 @@ export class PackdownEditor extends HTMLElement {
         this.sourceEditor.disabled = disabled;
         this.sourceEditor.readOnly = readonly;
         this.modeSwitch.disabled = disabled;
+        this.listSwitch.disabled = disabled || readonly;
         for (const button of this.root.querySelectorAll('button[data-markdown-action]')) {
+            if(['indent','outdent'].includes(button.dataset.markdownAction))continue;
             button.disabled = disabled || readonly;
         }
+        const state=this.indentState??{available:false,increase:false,decrease:false};
+        this.updateIndent(state.available,state.increase,state.decrease);
     }
 
     async initialize() {

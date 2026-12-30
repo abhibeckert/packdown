@@ -65,7 +65,8 @@ class PackdownSwitch extends HTMLElement {
 
     update() {
         const available = (this.choices ?? []).filter(choice => !choice.disabled);
-        if (this.choices && !available.some(choice => choice.value === this.value)) {
+        const empty = this.allowEmptySelection && this.value === '';
+        if (this.choices && !empty && !available.some(choice => choice.value === this.value)) {
             const next = available[0]?.value ?? '';
             if (this.value !== next) {
                 this.value = next;
@@ -82,13 +83,15 @@ class PackdownSwitch extends HTMLElement {
             const choice = this.choices[index];
             button.disabled = this.disabled || choice.disabled;
             button.setAttribute('aria-checked', String(!choice.disabled && choice.value === this.value));
-            button.tabIndex = button.disabled || choice.value !== this.value ? -1 : 0;
+            const tabStop = empty ? choice === available[0] : choice.value === this.value;
+            button.tabIndex = button.disabled || !tabStop ? -1 : 0;
         });
     }
 
     choose(value) {
-        if (this.disabled || value === this.value || !this.choices?.some(choice => choice.value === value && !choice.disabled)) return;
-        this.value = value;
+        if (this.disabled || !this.choices?.some(choice => choice.value === value && !choice.disabled)) return;
+        if (value === this.value && !this.allowEmptySelection) return;
+        this.value = value === this.value ? '' : value;
         this.dispatchEvent(new Event('input', {bubbles: true}));
         this.dispatchEvent(new Event('change', {bubbles: true}));
     }
@@ -103,7 +106,7 @@ class PackdownSwitch extends HTMLElement {
         if (event.key === 'Home') next = 0;
         else if (event.key === 'End') next = enabled.length - 1;
         else next = (index + (['ArrowRight','ArrowDown'].includes(event.key) ? 1 : -1) + enabled.length) % enabled.length;
-        this.choose(enabled[next].value);
+        if (enabled[next].value !== this.value) this.choose(enabled[next].value);
         enabled[next].focus();
     }
 }

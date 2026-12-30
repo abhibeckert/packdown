@@ -75,3 +75,38 @@ import Testing
     let edited = MarkdownDocument(blocks: [MarkdownBlock([.text("~~literal~~", style: [])])])
     #expect(MarkdownParser.parse(edited.markdown).html == edited.html)
 }
+
+@Test func listsPreserveStructureAndEditedMarkdown() {
+    for source in [
+        "- One\n  1. Inner\n  2. Next\n- Two",
+        "3. First\n4. Second",
+        "- A\n\n- B",
+        "- A\n\n  second paragraph",
+        "- A\n+ B", "- - nested", "-",
+        "- # Heading\n  - Nested"
+    ] {
+        let parsed = MarkdownParser.parse(source)
+        #expect(parsed.markdown == source)
+        let edited = MarkdownDocument(blocks: parsed.blocks)
+        #expect(MarkdownParser.parse(edited.markdown).html == edited.html)
+    }
+    let doc = MarkdownParser.parse("- A\n  1. Inner\n- B")
+    guard case .list(let list) = doc.blocks.first?.kind else {
+        Issue.record("Expected list"); return
+    }
+    #expect(list.items.count == 2)
+    #expect(list.items[0].count == 2)
+    guard case .list(let nested) = list.items[0][1].kind else {
+        Issue.record("Expected nested list"); return
+    }
+    #expect(nested.ordered)
+}
+
+@Test func editedLiteralListPrefixesStayLiteral() {
+    let doc = MarkdownDocument(blocks: [
+        MarkdownBlock([.text("- Literal", style: [])]),
+        MarkdownBlock([.text("1. Literal", style: [])]),
+        MarkdownBlock([.text("+ Literal", style: [])]),
+    ])
+    #expect(MarkdownParser.parse(doc.markdown).html == doc.html)
+}

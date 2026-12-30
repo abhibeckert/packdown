@@ -6,7 +6,10 @@ public enum MarkdownHTMLRenderer {
         var formats = ActiveFormats()
         MarkdownParser.stream(source) { event in
             switch event.kind {
-            case .beginParagraph, .beginHeading: break
+            case .beginParagraph, .beginHeading, .beginListItem: break
+            case .beginList(let ordered, let start): writer.beginList(ordered: ordered, start: start)
+            case .endListItem: writer.endListItem()
+            case .endList(let loose): writer.endList(loose: loose)
             case .endParagraph: writer.endBlock(.paragraph)
             case .endHeading(let level): writer.endBlock(.heading(level))
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough: formats.apply(event.kind)
@@ -21,31 +24,95 @@ public enum MarkdownHTMLRenderer {
 
     public static func render(_ document: MarkdownDocument) -> String {
         var writer = Writer()
-        for block in document.blocks {
-            for inline in block.inlines { writer.append(inline) }
-            writer.endBlock(block.kind)
-        }
+        for block in document.blocks { writer.render(block) }
         return writer.output
+    }
+
+    private struct RenderedBlock {
+        let html: String
+        let paragraph: Bool
+
+        func render(tight: Bool) -> String {
+            paragraph && !tight ? "<p>" + html + "</p>" : html
+        }
+    }
+
+    private struct ListFrame {
+        let ordered: Bool
+        let start: Int
+        var items: [[RenderedBlock]] = []
+        var current: [RenderedBlock] = []
     }
 
     private struct Writer {
         var output = ""
         var content = ""
         var nesting = InlineNesting()
+        var lists: [ListFrame] = []
+
+        mutating func render(_ block: MarkdownBlock) {
+            if case .list(let list) = block.kind {
+                beginList(ordered: list.ordered, start: list.start)
+                for item in list.items {
+                    for child in item { render(child) }
+                    endListItem()
+                }
+                endList(loose: list.loose)
+            } else {
+                for inline in block.inlines { append(inline) }
+                endBlock(block.kind)
+            }
+        }
+
+        mutating func beginList(ordered: Bool, start: Int) {
+            lists.append(ListFrame(ordered: ordered, start: start))
+        }
+
+        mutating func endListItem() {
+            let item = lists[lists.count - 1].current
+            lists[lists.count - 1].items.append(item)
+            lists[lists.count - 1].current = []
+        }
+
+        mutating func endList(loose: Bool) {
+            let list = lists.removeLast()
+            let tag = list.ordered ? "ol" : "ul"
+            var html = "<" + tag + (list.ordered && list.start != 1 ? " start=\"\(list.start)\"" : "") + ">\n"
+            for item in list.items {
+                html += "<li>"
+                if let first = item.first {
+                    if loose || !first.paragraph { html += "\n" }
+                    html += item.map { $0.render(tight: !loose) }.joined(separator: "\n")
+                    if loose || item.last?.paragraph == false { html += "\n" }
+                }
+                html += "</li>\n"
+            }
+            html += "</" + tag + ">"
+            addBlock(RenderedBlock(html: html, paragraph: false))
+        }
+
+        mutating func addBlock(_ block: RenderedBlock) {
+            if lists.isEmpty {
+                if !output.isEmpty { output += "\n" }
+                output += block.render(tight: false)
+            } else {
+                lists[lists.count - 1].current.append(block)
+            }
+        }
 
         // A Setext underline resolves the tag only after the block's inlines.
         mutating func endBlock(_ kind: MarkdownBlock.Kind) {
             content += nesting.transition(to: [], open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
-            if !output.isEmpty { output += "\n" }
-            let tag: String
             switch kind {
-            case .paragraph: tag = "p"
+            case .paragraph:
+                addBlock(RenderedBlock(html: content, paragraph: true))
             case .heading(let level):
-                tag = "h\(level)"
+                let tag = "h\(level)"
                 content = String(content.drop(while: { $0 == " " || $0 == "\t" }).reversed()
                     .drop(while: { $0 == " " || $0 == "\t" }).reversed())
+                addBlock(RenderedBlock(html: "<" + tag + ">" + content + "</" + tag + ">", paragraph: false))
+            case .list: break
             }
-            output += "<" + tag + ">" + content + "</" + tag + ">"
             content = ""
         }
 

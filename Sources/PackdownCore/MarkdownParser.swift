@@ -7,6 +7,8 @@ public struct MarkdownEvent: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case beginParagraph, endParagraph
         case beginHeading(level: Int), endHeading(level: Int)
+        case beginList(ordered: Bool, start: Int), endList(loose: Bool)
+        case beginListItem, endListItem
         case beginStrong, endStrong
         case beginEmphasis, endEmphasis
         case beginStrikethrough, endStrikethrough
@@ -23,6 +25,24 @@ public enum MarkdownParser {
         var marker: Character
         var positions: [String.Index]
     }
+    private struct ListMarker {
+        var marker: Character
+        var ordered: Bool
+        var start: Int
+        var indent: Int
+        var contentIndent: Int
+        var markerStart: String.Index
+        var contentStart: String.Index
+        var empty: Bool
+    }
+    private struct ListFrame {
+        var marker: Character
+        var ordered: Bool
+        var baseIndent: Int
+        var contentIndent: Int
+        var loose = false
+    }
+
     /// Stream syntax in source order. Return false from the consumer to stop
     /// immediately; the result is true only if parsing reached the end.
     /// Text may arrive in multiple chunks. Only unresolved syntax requires
@@ -51,6 +71,8 @@ public enum MarkdownParser {
         var buffer = ""
         var count = 0
         var pendingSpaces: String.Index?
+        var lists: [ListFrame] = []
+        var blankBeforeBlock = false
 
         func emit(_ kind: MarkdownEvent.Kind, _ start: String.Index, _ finish: String.Index) -> Bool {
             consume(MarkdownEvent(kind: kind, range: start..<finish))
@@ -121,9 +143,160 @@ public enum MarkdownParser {
             guard p == end || isNewline(source[p]) else { return nil }
             return (marker == "=" ? 1 : 2, p, p < end ? after(p) : p)
         }
-        func continuation(_ start: String.Index) -> Bool {
-            nonblank(start) && atxOpening(start) == nil && setextUnderline(start) == nil
+        // Indentation is measured in columns. A tab advances to a four-column
+        // stop; inline text and non-list indentation remain untouched.
+        func indentation(_ start: String.Index, column: Int = 0, to requested: Int? = nil) -> (String.Index, Int) {
+            var p = start, width = column
+            while p < end && (requested == nil || width < requested!) {
+                let char = source[p]
+                guard char == " " || char == "\t" else { break }
+                width += char == "\t" ? 4 - width % 4 : 1
+                p = after(p)
+            }
+            return (p, width)
         }
+
+        func listMarker(_ start: String.Index, column: Int = 0) -> ListMarker? {
+            let (markerStart, indent) = indentation(start, column: column)
+            guard markerStart < end else { return nil }
+            var p = markerStart, number = 0, digits = 0
+            let initial = source[p]
+            let ordered = initial >= "0" && initial <= "9"
+            if ordered {
+                while p < end, source[p] >= "0", source[p] <= "9" {
+                    digits += 1
+                    guard digits <= 9, let digit = source[p].wholeNumberValue else { return nil }
+                    number = number * 10 + digit
+                    p = after(p)
+                }
+                guard p < end, source[p] == "." || source[p] == ")" else { return nil }
+            } else {
+                guard initial == "-" || initial == "+" || initial == "*" else { return nil }
+            }
+            let marker = source[p]
+            p = after(p)
+            guard p == end || source[p] == " " || source[p] == "\t" || isNewline(source[p]) else { return nil }
+            // Leave thematic rules literal until the block-rule feature is
+            // implemented. Three identical spaced bullets are not three lists.
+            if !ordered && (marker == "-" || marker == "*") {
+                var q = p, count = 1
+                while q < end, source[q] == marker || source[q] == " " || source[q] == "\t" {
+                    if source[q] == marker { count += 1 }
+                    q = after(q)
+                }
+                if count >= 3 && (q == end || isNewline(source[q])) { return nil }
+            }
+            let markerEnd = indent + digits + 1
+            let (afterPadding, paddingEnd) = indentation(p, column: markerEnd)
+            let empty = afterPadding == end || isNewline(source[afterPadding])
+            let contentIndent = empty || paddingEnd - markerEnd > 4 ? markerEnd + 1 : paddingEnd
+            let contentStart = empty ? afterPadding :
+                (paddingEnd - markerEnd > 4 ? after(p) : afterPadding)
+            return ListMarker(marker: marker, ordered: ordered, start: ordered ? number : 1,
+                              indent: indent, contentIndent: contentIndent, markerStart: markerStart,
+                              contentStart: contentStart, empty: empty)
+        }
+
+        func fittingMarker(_ marker: ListMarker) -> Bool {
+            if lists.isEmpty { return marker.indent <= 3 }
+            for frame in lists.reversed() {
+                if marker.indent >= frame.contentIndent {
+                    return marker.indent <= frame.contentIndent + 3
+                }
+                if marker.indent >= frame.baseIndent && marker.indent <= frame.baseIndent + 3 { return true }
+            }
+            return marker.indent <= 3
+        }
+
+        func listInterrupts(_ start: String.Index) -> Bool {
+            guard let marker = listMarker(start), fittingMarker(marker) else { return false }
+            return !lists.isEmpty || (!marker.empty && (!marker.ordered || marker.start == 1))
+        }
+
+        func contentStart(_ start: String.Index) -> String.Index {
+            guard let frame = lists.last else { return start }
+            let (content, width) = indentation(start, to: frame.contentIndent)
+            return width >= frame.contentIndent ? content : start
+        }
+
+        func underline(_ start: String.Index) -> (level: Int, lineEnd: String.Index, following: String.Index)? {
+            // A sibling empty list marker is not a Setext underline.
+            if !lists.isEmpty && contentStart(start) == start { return nil }
+            return setextUnderline(contentStart(start))
+        }
+
+        func continuation(_ start: String.Index) -> Bool {
+            nonblank(start) && underline(start) == nil && atxOpening(contentStart(start)) == nil && !listInterrupts(start)
+        }
+
+        func closeList(_ at: String.Index) -> Bool {
+            let frame = lists.removeLast()
+            return emit(.endListItem, at, at) && emit(.endList(loose: frame.loose), at, at)
+        }
+
+        func beginList(_ marker: ListMarker, base: Int, at: String.Index) -> Bool {
+            lists.append(ListFrame(marker: marker.marker, ordered: marker.ordered, baseIndent: base,
+                                   contentIndent: marker.contentIndent))
+            return emit(.beginList(ordered: marker.ordered, start: marker.start), at, at)
+                && emit(.beginListItem, marker.markerStart, marker.contentStart)
+        }
+
+        // Reconcile the open lists before starting the next block, not before
+        // scanning the whole list. An item/heading consumer can cancel at once.
+        func startBlock(_ raw: String.Index) -> (String.Index, Bool)? {
+            var position = raw
+            var column = 0
+            var emptyItem = false
+            var first = true
+            while true {
+                let candidate = listMarker(position, column: column)
+                let (_, indent) = indentation(position, column: column)
+                var opened = false
+                while let frame = lists.last {
+                    if let marker = candidate, marker.indent >= frame.contentIndent,
+                       marker.indent <= frame.contentIndent + 3 {
+                        if blankBeforeBlock { lists[lists.count-1].loose = true }
+                        guard beginList(marker, base: frame.contentIndent, at: position) else { return nil }
+                        opened = true
+                        break
+                    }
+                    if let marker = candidate, marker.indent < frame.contentIndent,
+                       marker.indent >= frame.baseIndent, marker.indent <= frame.baseIndent + 3,
+                       marker.marker == frame.marker, marker.ordered == frame.ordered {
+                        if blankBeforeBlock { lists[lists.count-1].loose = true }
+                        guard emit(.endListItem, position, position), emit(.beginListItem, marker.markerStart, marker.contentStart) else { return nil }
+                        lists[lists.count-1].contentIndent = marker.contentIndent
+                        opened = true
+                        break
+                    }
+                    if indent >= frame.contentIndent {
+                        if blankBeforeBlock { lists[lists.count-1].loose = true }
+                        blankBeforeBlock = false
+                        return (first ? contentStart(position) : position, false)
+                    }
+                    guard closeList(position) else { return nil }
+                }
+                if !opened, lists.isEmpty, let marker = candidate, marker.indent <= 3 {
+                    guard beginList(marker, base: 0, at: position) else { return nil }
+                    opened = true
+                }
+                if opened, let marker = candidate {
+                    blankBeforeBlock = false
+                    position = marker.contentStart
+                    column = marker.contentIndent
+                    first = false
+                    emptyItem = marker.empty
+                    if emptyItem { return (position, true) }
+                    // Compact nesting such as "- - item" uses the same rule
+                    // as a nested marker on the next, indented line.
+                    if listMarker(position, column: column) != nil { continue }
+                    return (position, false)
+                }
+                blankBeforeBlock = false
+                return (position, emptyItem)
+            }
+        }
+
         // Resolve delimiter pairs only within the current block, and only
         // after the first potential opener. Plain text still streams in
         // bounded chunks, and a consumer can stop before any lookahead.
@@ -141,12 +314,15 @@ public enum MarkdownParser {
             while p < limit {
                 let char = source[p]
                 let next = after(p)
-                if isNewline(char), !continuation(next) { break }
+                if isNewline(char) {
+                    if !continuation(next) { break }
+                    prior = char; p = contentStart(next); continue
+                }
                 if char == "\\", next < limit {
                     let escaped = source[next]
                     if isNewline(escaped), !continuation(after(next)) { break }
                     prior = escaped
-                    p = after(next)
+                    p = isNewline(escaped) ? contentStart(after(next)) : after(next)
                     continue
                 }
                 guard (char == "*" || char == "_" || char == "~"), prior != char else {
@@ -219,7 +395,7 @@ public enum MarkdownParser {
         }
 
         var previous: Character?
-        while index < end || paragraph {
+        while index < end || paragraph || !lists.isEmpty {
             if let active = heading, index == active.contentEnd {
                 appendSpaces(until: index)
                 guard flush(index), emit(.endHeading(level: active.level), index, active.lineEnd) else { return false }
@@ -230,17 +406,27 @@ public enum MarkdownParser {
                 continue
             }
             if index == end {
-                appendSpaces(until: end)
-                guard flush(end), emit(.endParagraph, end, end) else { return false }
+                if paragraph {
+                    appendSpaces(until: end)
+                    guard flush(end), emit(.endParagraph, end, end) else { return false }
+                }
+                while !lists.isEmpty { guard closeList(end) else { return false } }
                 break
             }
             if !paragraph {
                 guard nonblank(index) else {
+                    blankBeforeBlock = !lists.isEmpty
                     while index < end {
                         let char = source[index]
                         index = after(index)
                         if isNewline(char) { break }
                     }
+                    continue
+                }
+                guard let (start, emptyItem) = startBlock(index) else { return false }
+                index = start
+                if emptyItem {
+                    if index < end, isNewline(source[index]) { index = after(index) }
                     continue
                 }
                 paragraph = true
@@ -264,14 +450,14 @@ public enum MarkdownParser {
             if isNewline(char) {
                 // A blank following line terminates the paragraph, rather than
                 // introducing a soft/hard break.
-                if let underline = setextUnderline(next) {
+                if let underline = underline(next) {
                     appendSpaces(until: index)
                     guard flush(index), emit(.endHeading(level: underline.level), index, underline.lineEnd) else { return false }
                     paragraph = false
                     index = underline.following
                     continue
                 }
-                if !nonblank(next) || atxOpening(next) != nil {
+                if !continuation(next) {
                     appendSpaces(until: index)
                     guard flush(index), emit(.endParagraph, index, index) else { return false }
                     paragraph = false
@@ -289,10 +475,11 @@ public enum MarkdownParser {
                         appendSpaces(until: index)
                     }
                 }
-                guard flush(breakStart), emit(hard ? .hardBreak : .softBreak, breakStart, next) else { return false }
-                textStart = next
+                let following = contentStart(next)
+                guard flush(breakStart), emit(hard ? .hardBreak : .softBreak, breakStart, following) else { return false }
+                textStart = following
                 previous = char
-                index = next
+                index = following
                 continue
             }
 
@@ -301,13 +488,14 @@ public enum MarkdownParser {
                 let finish = after(next)
                 if isNewline(escaped), continuation(finish) {
                     appendSpaces(until: index)
-                    guard flush(index), emit(.hardBreak, index, finish) else { return false }
-                    textStart = finish
+                    let following = contentStart(finish)
+                    guard flush(index), emit(.hardBreak, index, following) else { return false }
+                    textStart = following
                     previous = escaped
-                    index = finish
+                    index = following
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -348,8 +536,19 @@ public enum MarkdownParser {
 }
 
 enum MarkdownDocumentBuilder {
+    private struct ListFrame {
+        var ordered: Bool
+        var start: Int
+        var items: [[MarkdownBlock]] = []
+        var item: [MarkdownBlock] = []
+    }
     static func build(_ source: String) -> MarkdownDocument {
         var blocks: [MarkdownBlock] = []
+        var lists: [ListFrame] = []
+        func append(_ block: MarkdownBlock) {
+            if lists.isEmpty { blocks.append(block) }
+            else { lists[lists.count - 1].item.append(block) }
+        }
         var inlines: [MarkdownInline] = []
         var formats = ActiveFormats()
         var text = ""
@@ -361,14 +560,22 @@ enum MarkdownDocumentBuilder {
         }
         MarkdownParser.stream(source) { event in
             switch event.kind {
-            case .beginParagraph, .beginHeading: break
+            case .beginParagraph, .beginHeading, .beginListItem: break
+            case .beginList(let ordered, let start): lists.append(ListFrame(ordered: ordered, start: start))
+            case .endListItem:
+                let item = lists[lists.count - 1].item
+                lists[lists.count - 1].items.append(item)
+                lists[lists.count - 1].item = []
+            case .endList(let loose):
+                let list = lists.removeLast()
+                append(MarkdownBlock([], kind: .list(MarkdownList(ordered: list.ordered, start: list.start, loose: loose, items: list.items))))
             case .endParagraph:
                 flush()
-                blocks.append(MarkdownBlock(inlines))
+                append(MarkdownBlock(inlines))
                 inlines = []
             case .endHeading(let level):
                 flush()
-                blocks.append(MarkdownBlock(inlines, kind: .heading(level)))
+                append(MarkdownBlock(inlines, kind: .heading(level)))
                 inlines = []
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough:
                 flush()

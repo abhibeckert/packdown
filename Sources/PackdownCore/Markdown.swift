@@ -55,10 +55,25 @@ struct InlineNesting {
     }
 }
 
+public struct MarkdownList: Equatable, Sendable {
+    public let ordered: Bool
+    public let start: Int
+    public let loose: Bool
+    public let items: [[MarkdownBlock]]
+
+    public init(ordered: Bool, start: Int = 1, loose: Bool = false, items: [[MarkdownBlock]]) {
+        self.ordered = ordered
+        self.start = min(999_999_999, max(0, start))
+        self.loose = loose
+        self.items = items
+    }
+}
+
 public struct MarkdownBlock: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case paragraph
         case heading(Int)
+        indirect case list(MarkdownList)
     }
 
     public let kind: Kind
@@ -102,10 +117,34 @@ public struct MarkdownDocument: Equatable, Sendable {
     }
 
     public var markdown: String {
-        originalSource ?? blocks.map { Self.renderMarkdown($0) }.joined(separator: "\n\n")
+        originalSource ?? Self.renderBlocks(blocks, loose: true)
+    }
+
+    private static func renderBlocks(_ blocks: [MarkdownBlock], loose: Bool) -> String {
+        var result = ""
+        var previousList: Bool?
+        var alternate = false
+        for block in blocks {
+            if !result.isEmpty {
+                if case .list = block.kind, !loose { result += "\n" }
+                else { result += "\n\n" }
+            }
+            if case .list(let list) = block.kind {
+                // Adjacent lists with the same type must stay distinct after
+                // editing; blank lines alone would merge them into a loose list.
+                alternate = previousList == list.ordered ? !alternate : false
+                previousList = list.ordered
+                result += renderList(list, alternate: alternate)
+            } else {
+                previousList = nil
+                result += renderMarkdown(block)
+            }
+        }
+        return result
     }
 
     private static func renderMarkdown(_ block: MarkdownBlock) -> String {
+        if case .list(let list) = block.kind { return renderList(list) }
         var result = ""
         var nesting = InlineNesting()
         let inlines = block.inlines
@@ -130,10 +169,12 @@ public struct MarkdownDocument: Equatable, Sendable {
         result += nesting.transition(to: [], open: { $0.marker }, close: { $0.marker })
         switch block.kind {
         case .paragraph:
-            return protectHeadings(result)
+            return protectBlockSyntax(result)
+        case .list:
+            return "" // handled above
         case .heading(let level):
             if level <= 2, result.contains("\n") {
-                return protectHeadings(result) + "\n" + (level == 1 ? "===" : "---")
+                return protectBlockSyntax(result) + "\n" + (level == 1 ? "===" : "---")
             }
             // ATX headings are confined to a single line; a trailing hash run
             // is literal content in the model, not an optional closing marker.
@@ -147,11 +188,38 @@ public struct MarkdownDocument: Equatable, Sendable {
         }
     }
 
-    private static func protectHeadings(_ text: String) -> String {
+    private static func renderList(_ list: MarkdownList, alternate: Bool = false) -> String {
+        list.items.enumerated().map { index, blocks in
+            let marker = list.ordered ? "\(min(999_999_999, list.start + index))" + (alternate ? ") " : ". ") : (alternate ? "+ " : "- ")
+            let indent = String(repeating: " ", count: marker.count)
+            let body = renderBlocks(blocks, loose: list.loose)
+            if body.isEmpty { return String(marker.dropLast()) }
+            let lines = body.split(separator: "\n", omittingEmptySubsequences: false)
+            return marker + lines[0] + lines.dropFirst().map { "\n" + ($0.isEmpty ? "" : indent + $0) }.joined()
+        }.joined(separator: list.loose ? "\n\n" : "\n")
+    }
+
+    private static func protectBlockSyntax(_ text: String) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
             let start = line.firstIndex(where: { $0 != " " }) ?? line.endIndex
             guard start != line.endIndex, line.distance(from: line.startIndex, to: start) <= 3 else { return String(line) }
             let marker = line[start]
+            if marker == "+" || marker == "-" {
+                let next = line.index(after: start)
+                if next == line.endIndex || line[next] == " " || line[next] == "\t" {
+                    return String(line[..<start]) + "\\" + String(line[start...])
+                }
+            }
+            if marker >= "0" && marker <= "9" {
+                let digits = line[start...].prefix(while: { $0 >= "0" && $0 <= "9" })
+                let end = digits.endIndex
+                if digits.count <= 9, end < line.endIndex, line[end] == "." || line[end] == ")" {
+                    let next = line.index(after: end)
+                    if next == line.endIndex || line[next] == " " || line[next] == "\t" {
+                        return String(line[..<end]) + "\\" + String(line[end...])
+                    }
+                }
+            }
             guard marker == "#" || marker == "-" || marker == "=" else { return String(line) }
             let remainder = line[start...].drop(while: { $0 == marker })
             let count = line[start...].count - remainder.count

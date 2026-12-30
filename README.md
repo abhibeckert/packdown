@@ -24,7 +24,7 @@ The Swift components are independent products in one SwiftPM package.
 
 ## Status
 
-Early prototype: paragraphs, line breaks, headings, bold, italic and strikethrough.
+Early prototype: paragraphs, line breaks, headings, bold, italic, strikethrough and nested lists.
 
 Run `Tools/test-parity.sh` to test Swift and JavaScript against the same rendering fixtures. With the Swift WASM SDK, Node.js and
 Binaryen installed, run `Tools/build-demo.sh` and open the generated `demo.html` directly in your browser. The demo uses experimental Embedded Swift; use `--standard` for a regular WASM build.

@@ -19,7 +19,7 @@ support editing and round trips where appropriate.
 - [ ] Complete Markdown punctuation escaping and CommonMark whitespace/line-break edge cases.
 - [x] ATX headings H1–H6 and Setext H1/H2.
 - [x] Italic, combined bold/italic and strikethrough.
-- [ ] Ordered and unordered lists, including nesting.
+- [x] Ordered and unordered lists, including nesting.
 - [ ] Standard GFM task-list checkboxes (checked and unchecked).
 - [ ] Blockquotes and horizontal rules.
 - [ ] Links and images with alt text, reference links, safe relative/absolute URLs, and basic HTTP/HTTPS autolinks.
@@ -31,6 +31,7 @@ support editing and round trips where appropriate.
 ## Editor
 
 - [ ] Configurable formatting toolbar and heading levels.
+- [ ] Extend the shared indent/outdent actions to other block types as they are added.
 - [ ] Contextual selection toolbar with inline or whole-line/block actions (deferred; use the attached toolbar for now).
 - [ ] Markdown typing shortcuts for supported inline and block formatting, with undo.
 - [ ] Semantic rich-text paste without presentation styles or arbitrary HTML.
