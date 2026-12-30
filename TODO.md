@@ -28,6 +28,8 @@ support editing and round trips where appropriate.
 - [x] Inline and fenced code, optional language identifiers, basic string/number highlighting for blocks, indentation-preserving wraps and exact clipboard text.
 - [x] Tables with optional headers and column alignment.
 - [x] Footnotes in both renderers. Initially omit them from rich-text editing and preserve their source; edit them in Markdown mode.
+- [ ] Subscript (including safe `<sub>` markup).
+- [ ] Markdown Extra definition lists.
 - [ ] Opt-in, safe static SVG and whitelisted HTML embeds. Default to an empty allowlist; explicitly validate elements, attributes and values.
 
 ## Editor
