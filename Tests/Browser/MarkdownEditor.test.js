@@ -47,6 +47,28 @@ export function registerTests(test) {
         equal(f.editor.textContent, 'Café 👩🏽‍💻 and e\u0301, 中文, & <script>');
         equal(f.output.value, source);
     });
+    test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
+        const source = 'First  paragraph.\n\nSecond paragraph.';
+        const f = await fixture(context,source);
+        const [first,second] = f.editor.querySelectorAll('p');
+        const gap = (above,below) => below.getBoundingClientRect().top - above.getBoundingClientRect().bottom;
+        equal(getComputedStyle(f.editor).whiteSpace,'normal');
+        equal(getComputedStyle(first).whiteSpace,'pre-wrap');
+        equal(Math.abs(gap(first,second)-parseFloat(getComputedStyle(first).marginBottom))<.1,true);
+        equal(f.output.value,source);
+        first.style.setProperty('--markdown-paragraph-margin','9px');
+        equal(Math.abs(gap(first,second)-9)<.1,true);
+        f.editor.focus();
+        select(first.firstChild,first.textContent.length);
+        insert('  Extra');
+        equal(f.output.value,'First  paragraph.  Extra\n\nSecond paragraph.');
+        enter(f.editor);
+        insert('New paragraph.');
+        const paragraphs = f.editor.querySelectorAll('p');
+        equal(paragraphs.length,3);
+        equal(Math.abs(gap(paragraphs[1],paragraphs[2])-parseFloat(getComputedStyle(paragraphs[1]).marginBottom))<.1,true);
+        equal(f.output.value,'First  paragraph.  Extra\n\nNew paragraph.\n\nSecond paragraph.');
+    });
     test('Enter creates another paragraph; Shift-Enter creates an explicit hard break', async context => {
         const f = await fixture(context,'Alpha');
         f.editor.focus();

@@ -124,12 +124,14 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-editor] {
                 box-sizing:border-box; width:100%; flex:1 1 auto; min-height:6em;
                 padding:var(--markdown-content-padding,.75rem);
-                outline:none; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap;
+                outline:none; overflow:auto; overflow-wrap:anywhere; white-space:normal;
                 background:transparent;
                 color:var(--markdown-content-color,inherit);
                 font:var(--markdown-content-font,inherit)
             }
-            packdown-editor [data-markdown-editor] p {margin-block:0 var(--markdown-paragraph-margin,1em)}
+            /* Whitespace within paragraphs is editable content; whitespace between
+               block elements is only HTML source formatting. */
+            packdown-editor [data-markdown-editor] p {white-space:pre-wrap;margin-block:0 var(--markdown-paragraph-margin,1em)}
             packdown-editor [data-markdown-toolbar] {
                 --markdown-toolbar-row-height:calc(128 * var(--markdown-mark-unit) + .75rem);
                 --markdown-mark-height:calc(128 * var(--markdown-mark-unit));
