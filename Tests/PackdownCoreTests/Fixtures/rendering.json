@@ -1485,9 +1485,9 @@
     "html": "<p>https://example.org</p>"
   },
   {
-    "name": "Unsupported image stays literal",
+    "name": "Inline image",
     "markdown": "![alt](https://example.org/image.png)",
-    "html": "<p>![alt](https://example.org/image.png)</p>"
+    "html": "<p><img src=\"https://example.org/image.png\" alt=\"alt\"></p>"
   },
   {
     "name": "URL boundary",
@@ -1499,5 +1499,75 @@
     "markdown": "> [Quote](/docs)",
     "html": "<blockquote>\n<p><a href=\"/docs\">Quote</a></p>\n</blockquote>"
   },
-  {"name": "Whitespace-only quote marker keeps the same quote", "markdown": ">   \n> Text", "html": "<blockquote>\n<p>Text</p>\n</blockquote>"}
+  {"name": "Whitespace-only quote marker keeps the same quote", "markdown": ">   \n> Text", "html": "<blockquote>\n<p>Text</p>\n</blockquote>"},
+  {
+    "name": "Image with formatted alt and title",
+    "markdown": "![A **bold** image](https://example.org/image.png \"Title\")",
+    "html": "<p><img src=\"https://example.org/image.png\" alt=\"A bold image\" title=\"Title\"></p>"
+  },
+  {
+    "name": "Relative and empty alt",
+    "markdown": "![](/images/logo.png)",
+    "html": "<p><img src=\"/images/logo.png\" alt=\"\"></p>"
+  },
+  {
+    "name": "Linked image",
+    "markdown": "[![Logo](/img/logo.png)](/home)",
+    "html": "<p><a href=\"/home\"><img src=\"/img/logo.png\" alt=\"Logo\"></a></p>"
+  },
+  {
+    "name": "Image surrounded by emphasis",
+    "markdown": "**before ![Logo](/logo.png) after**",
+    "html": "<p><strong>before <img src=\"/logo.png\" alt=\"Logo\"> after</strong></p>"
+  },
+  {
+    "name": "Alt label contains link and nested brackets",
+    "markdown": "![one [two](/here) and \\[three\\]](/img)",
+    "html": "<p><img src=\"/img\" alt=\"one two and [three]\"></p>"
+  },
+  {
+    "name": "Escaped image HTML attributes",
+    "markdown": "![<tag> & \"quote\"](/img?a=1&b=2 'A \"title\"')",
+    "html": "<p><img src=\"/img?a=1&amp;b=2\" alt=\"&lt;tag&gt; &amp; &quot;quote&quot;\" title=\"A &quot;title&quot;\"></p>"
+  },
+  {
+    "name": "Image parentheses destination",
+    "markdown": "![A](<https://example.org/a(b).png>)",
+    "html": "<p><img src=\"https://example.org/a(b).png\" alt=\"A\"></p>"
+  },
+  {
+    "name": "Image inside quote and list",
+    "markdown": "> - ![Logo](/logo.svg)",
+    "html": "<blockquote>\n<ul>\n<li><img src=\"/logo.svg\" alt=\"Logo\"></li>\n</ul>\n</blockquote>"
+  },
+  {
+    "name": "Literal exclamation before link",
+    "markdown": "\\![Label](/page)",
+    "html": "<p>!<a href=\"/page\">Label</a></p>"
+  },
+  {
+    "name": "Unsafe image schemes and empty source",
+    "markdown": "![A](javascript:alert(1)) ![B](data:image/svg+xml,x) ![C](mailto:a@example.org) ![D]()",
+    "html": "<p>![A](javascript:alert(1)) ![B](data:image/svg+xml,x) ![C](mailto:a@example.org) ![D]()</p>"
+  },
+  {
+    "name": "Image alt block markers are plain",
+    "markdown": "![# Not a heading](/img)",
+    "html": "<p><img src=\"/img\" alt=\"# Not a heading\"></p>"
+  },
+  {
+    "name": "Image alt nested image",
+    "markdown": "![outer ![inner](/inner)](/outer)",
+    "html": "<p><img src=\"/outer\" alt=\"outer inner\"></p>"
+  },
+  {
+    "name": "Combined quote in image alternative is escaped",
+    "markdown": "![x\"́ onerror=\"not code](/img)",
+    "html": "<p><img src=\"/img\" alt=\"x&quot;́ onerror=&quot;not code\"></p>"
+  },
+  {
+    "name": "Combined quote in link title is escaped",
+    "markdown": "[Link](/page 'x\"́ onclick=\"not code')",
+    "html": "<p><a href=\"/page\" title=\"x&quot;́ onclick=&quot;not code\">Link</a></p>"
+  }
 ]

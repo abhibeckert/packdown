@@ -24,7 +24,7 @@ support editing and round trips where appropriate.
 - [x] Blockquotes and horizontal rules.
 - [x] Inline links, safe relative/absolute URLs, and basic HTTP/HTTPS autolinks.
 - [ ] Reference link definitions and resolution without compromising streaming early exit.
-- [ ] Images with alt text and safe URLs.
+- [x] Images with alt text and safe URLs.
 - [ ] Inline and fenced code, optional language identifiers, basic string/number highlighting, indentation-preserving wraps and exact clipboard text.
 - [ ] Tables with headers and column alignment.
 - [ ] Footnotes.
@@ -32,6 +32,7 @@ support editing and round trips where appropriate.
 
 ## Editor
 
+- [ ] Image uploads and resizing (future; URL-only editing for now).
 - [ ] Configurable formatting toolbar and heading levels.
 - [ ] Extend the shared indent/outdent actions to other block types as they are added.
 - [ ] Contextual selection toolbar with inline or whole-line/block actions (deferred; use the attached toolbar for now).

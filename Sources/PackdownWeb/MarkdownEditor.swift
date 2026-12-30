@@ -39,6 +39,7 @@ import PackdownCore
         root.packdownApplyList = .object(applyList)
         root.packdownFindLink = .object(findSourceLink)
         root.packdownSafeURL = .object(safeURL)
+        root.packdownSafeImageURL = .object(safeImageURL)
         _ = root.addEventListener?("input", input)
         _ = root.addEventListener?("keydown", keydown)
         _ = root.addEventListener?("click", click)
@@ -133,6 +134,7 @@ import PackdownCore
         let url: String
         let title: String?
         let automatic: Bool
+        var image = false
     }
 
     private static func findLink(_ text: String, matching: (SourceLink) -> Bool) -> SourceLink? {
@@ -149,6 +151,10 @@ import PackdownCore
                         end: event.range.upperBound, url: start.url, title: start.title, automatic: false)
                 }
                 opening = nil
+            case .image(let destination, let title, _, let labelRange):
+                candidate = SourceLink(start: event.range.lowerBound, labelStart: labelRange.lowerBound,
+                    labelEnd: labelRange.upperBound, end: event.range.upperBound, url: destination,
+                    title: title, automatic: false, image: true)
             case .automaticLink(let url):
                 let angled = text[event.range].hasPrefix("<")
                 candidate = SourceLink(start: event.range.lowerBound,
@@ -167,13 +173,18 @@ import PackdownCore
         .boolean(args.first?.string.map { MarkdownURL.isSafe($0) } ?? false)
     }
 
-    // Source-mode link ranges come from the same parser, rather than from a
+    private static let safeImageURL = JSClosure { args in
+        .boolean(args.first?.string.map { MarkdownURL.isSafeImage($0) } ?? false)
+    }
+
+    // Source-mode link and image ranges come from the same parser, rather than from a
     // second approximation of its syntax in the JavaScript toolbar.
     private static let findSourceLink = JSClosure { args in
-        guard args.count >= 4, let root = args[0].object, let text = args[1].string,
+        guard args.count >= 5, let root = args[0].object, let text = args[1].string,
               let from = args[2].number, let to = args[3].number else { return .undefined }
+        let image = args[4].string == "image"
         if let link = findLink(text, matching: {
-            $0.start.utf16Offset(in: text) <= Int(from) && $0.end.utf16Offset(in: text) >= Int(to)
+            $0.image == image && $0.start.utf16Offset(in: text) <= Int(from) && $0.end.utf16Offset(in: text) >= Int(to)
         }) {
             _ = root.packdownFoundLink?(link.start.utf16Offset(in: text), link.labelStart.utf16Offset(in: text),
                 link.labelEnd.utf16Offset(in: text), link.end.utf16Offset(in: text), link.url,
@@ -631,6 +642,13 @@ import PackdownCore
                 node.style.object?.textDecorationLine.string?.split(separator: " ").contains("line-through") == true { formats.insert(.strikethrough) }
             if node.style.object?.fontWeight.string == "normal" { formats.remove(.bold) }
             if node.style.object?.fontStyle.string == "normal" { formats.remove(.italic) }
+            if tag == "IMG" {
+                if let destination = node.getAttribute?("src").string, MarkdownURL.isSafeImage(destination) {
+                    current.append(.image(destination: destination, title: node.getAttribute?("title").string,
+                        alt: node.getAttribute?("alt").string ?? "", style: formats))
+                }
+                return
+            }
             if tag == "A", let destination = node.getAttribute?("href").string, MarkdownURL.isSafe(destination) {
                 let preceding = current
                 current = []

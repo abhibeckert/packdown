@@ -564,6 +564,69 @@ export function registerTests(test) {
         equal(f.editor.querySelectorAll('a').length,2,f.editor.innerHTML);
         equal(f.editor.querySelectorAll('a')[1].getAttribute('href'),'https://example.org');
     });
+    test('images render with alternative text and the permanent URL-only toolbar inserts and edits them', async context => {
+        const f=await fixture(context,'Before ');f.editor.focus();
+        select(f.editor.querySelector('p').firstChild,7);document.dispatchEvent(new Event('selectionchange'));
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        const button=f.root.querySelector('[data-markdown-action=image]');
+        equal(button.inert,false);button.click();
+        const panel=f.root.querySelector('[data-markdown-link-panel]'),url=panel.querySelector('input');
+        equal(panel.getAttribute('aria-label'),'Edit image');
+        equal(panel.querySelectorAll('input').length,1);
+        equal(panel.querySelectorAll('button').length,0);
+        const type=value=>{url.value=value;url.dispatchEvent(new Event('input',{bubbles:true}));};
+        const key=value=>url.dispatchEvent(new KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true}));
+        type('data:image/png,unsafe');equal(f.editor.querySelector('img'),null);
+        type('/packdown.svg');equal(f.editor.querySelectorAll('img').length,1,f.editor.innerHTML);
+        equal(f.editor.querySelector('img').getAttribute('alt'),'');
+        equal(f.output.value,'Before ![](/packdown.svg)');
+        type('/packdown.svg?version=2');equal(f.editor.querySelectorAll('img').length,1,f.editor.innerHTML);
+        equal(f.output.value,'Before ![](/packdown.svg?version=2)');
+        key('Enter');equal(panel.hidden,true);
+        f.editor.querySelector('img').click();equal(button.getAttribute('aria-pressed'),'true');
+        button.click();equal(url.value,'/packdown.svg?version=2');
+        type('');equal(f.editor.querySelectorAll('img').length,0);
+        key('Escape');equal(f.output.value,'Before ![](/packdown.svg?version=2)');
+        equal(f.editor.querySelectorAll('img').length,1);
+    });
+    test('existing images retain alternative text and title on URL edits', async context => {
+        const f=await fixture(context,'![**Logo**](/packdown.svg "Title")');
+        equal(f.editor.querySelector('img').getAttribute('alt'),'Logo');
+        f.editor.focus();f.root.querySelector('[data-markdown-action=menu]').click();
+        f.editor.querySelector('img').click();
+        const button=f.root.querySelector('[data-markdown-action=image]');button.click();
+        const url=f.root.querySelector('[data-markdown-link-url]');
+        url.value='/packdown.svg?updated';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.output.value,'![Logo](/packdown.svg?updated "Title")',f.editor.innerHTML);
+        equal(f.editor.querySelector('img').getAttribute('title'),'Title');
+    });
+    test('source image editing preserves alt syntax and Escape restores the exact markup', async context => {
+        const original='![**Alt**](</packdown.svg> "Title")';
+        const f=prototype(original);context.mount(f.field);await f.mount();f.field.mode='markdown';
+        const source=f.field.sourceEditor;source.focus();source.setSelectionRange(5,5);source.dispatchEvent(new Event('select'));
+        const button=f.root.querySelector('[data-markdown-action=image]');
+        equal(button.getAttribute('aria-pressed'),'true');button.click();
+        const panel=f.root.querySelector('[data-markdown-link-panel]'),url=panel.querySelector('input');
+        equal(url.value,'/packdown.svg');
+        url.value='/packdown.svg?updated';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.field.value,'![**Alt**](/packdown.svg?updated "Title")');
+        url.value='';url.dispatchEvent(new Event('input',{bubbles:true}));equal(f.field.value,'');
+        url.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        equal(panel.hidden,true);equal(f.field.value,original);equal(source.selectionStart,5);
+    });
+    test('combining marks on quotes cannot create HTML attributes in images or links', async context => {
+        const f=await fixture(context,'![x"\u0301 onerror="not code](/packdown.svg) [Link](/page \'x"\u0301 onclick="not code\')');
+        equal(f.editor.querySelector('img').getAttribute('onerror'),null);
+        equal(f.editor.querySelector('a').getAttribute('onclick'),null);
+        equal(f.editor.querySelector('img').getAttribute('alt'),'x"\u0301 onerror="not code');
+    });
+    test('typed Markdown image syntax creates a semantic image', async context => {
+        const f=await fixture(context,'');f.editor.focus();select(f.editor.querySelector('p'),0);
+        insert('![Logo](/packdown.svg');insert(')');
+        await new Promise(resolve=>setTimeout(resolve,60));
+        equal(f.editor.querySelector('img')?.getAttribute('src'),'/packdown.svg',f.editor.innerHTML);
+        equal(f.output.value,'![Logo](/packdown.svg)');
+    });
     test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
         const source = 'First  paragraph.\n\nSecond paragraph.';
         const f = await fixture(context,source);

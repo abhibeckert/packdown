@@ -159,3 +159,23 @@ import Testing
         #expect(doc.html == "<p>Label</p>")
     }
 }
+
+@Test func imagesRoundTripAndRejectUnsafeDestinations() {
+    for source in [
+        "![A **bold** image](/img \"Title\")",
+        "[![Logo](/logo.svg)](/home)",
+        "**before ![Logo](/logo.png) after**",
+        "> - ![A](/a(b))",
+        "![](/image.png)"
+    ] {
+        let parsed = MarkdownParser.parse(source)
+        let edited = MarkdownDocument(blocks: parsed.blocks)
+        #expect(MarkdownParser.parse(edited.markdown).html == edited.html, Comment(rawValue: edited.markdown))
+        #expect(parsed.markdown == source)
+    }
+    for unsafe in ["javascript:alert(1)", "data:image/png,test", "file:///private", "mailto:a@example.org", "tel:123", ""] {
+        #expect(!MarkdownURL.isSafeImage(unsafe))
+        let doc = MarkdownDocument(blocks: [MarkdownBlock([.image(destination: unsafe, title: nil, alt: "Alternative", style: [])])])
+        #expect(doc.html == "<p>Alternative</p>")
+    }
+}

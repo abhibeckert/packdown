@@ -14,12 +14,13 @@ function safeURL(value) {
     return /^(https?)$/i.test(scheme[1]) ? /^\/\/[^/?#]/.test(rest) :
         /^(mailto|tel)$/i.test(scheme[1]) && !!rest;
 }
+const safeImage = url => !!url&&safeURL(url)&&!/^(mailto|tel):/i.test(url);
 const escapeHTML = text => text.replace(/[&<>"']/g,c=>escapes[c]);
 const boundary = before => before==null||whitespace(before)||"([{'\"*_~".includes(before);
 const httpPrefix = (chars,p) => /^https?:\/\//i.test(chars.slice(p,p+8).join(''));
-function inlineLink(chars,start) {
+function inlineLink(chars,start,limit=chars.length) {
     let p=start+1, depth=1, url='', title=null;
-    const end=Math.min(chars.length,start+4097), labelStart=p;
+    const end=Math.min(limit,start+4097), labelStart=p;
     const valid=()=>p<end&&chars[p]!=='\n';
     const padding=()=>{while(valid()&&[' ','\t'].includes(chars[p]))p++;};
     while(valid()){
@@ -84,11 +85,11 @@ function automaticLink(chars,start,before,counts){
     return safeURL(url)?{url,finish:p+(angled?1:0)}:null;
 }
 
-function renderBlock(source, level = 0) {
+function renderBlock(source, level = 0, plain = false) {
     const tag = level ? "h" + level : "p";
     const chars = graphemes(source);
     const n = chars.length;
-    let html = '<' + tag + '>', buffer = '', i = 0;
+    let html = plain?'':'<' + tag + '>', buffer = '', i = 0;
     const events = new Map(), pending = [], counts = {};
     let link=null;
     const tags = ['em', 'strong', 'del'];
@@ -100,10 +101,19 @@ function renderBlock(source, level = 0) {
             while(pending.length>link.floor)counts[pending.pop().char]--;
             events.set(p,['end',link.finish-p]);p=link.finish;link=null;continue;
         }
+        if(char==='!'&&chars[p+1]==='['){
+            const m=inlineLink(chars,p+1,link?.labelEnd??n);
+            if(m){
+                if(safeImage(m.url)){
+                    const alt=renderBlock(chars.slice(m.labelStart,m.labelEnd).join(''),0,true);
+                    events.set(p,['image',m.url,m.title,m.finish-p,alt]);
+                }
+                p=m.finish;continue;
+            }
+        }
         if(!link&&char==='['){
             const m=inlineLink(chars,p);
             if(m){
-                if(chars[p-1]==='!'){p=m.finish;continue;}
                 events.set(p,['link',m.url,m.title,m.labelStart-p]);link={...m,floor:pending.length};p=m.labelStart;continue;
             }
         }
@@ -144,49 +154,51 @@ function renderBlock(source, level = 0) {
         }
         p = end;
     }
-    const flush = () => {
-        if (!buffer) return;
+    const syncStyles = () => {
+        if(plain)return;
         const missing = nesting.findIndex(style => !active[style]);
         if (missing !== -1) while (nesting.length > missing) html += '</' + tags[nesting.pop()] + '>';
         for (let style = 0; style < 3; style++) {
             if (active[style] && !nesting.includes(style)) { nesting.push(style); html += '<' + tags[style] + '>'; }
         }
-        html += buffer; buffer = '';
-    };
+        };
+    const flush = () => {if(!buffer)return;syncStyles();html+=buffer;buffer='';};
 
     while (i < n) {
         const char = chars[i], next = chars[i + 1];
         if (char === '\\' && i + 1 < n) {
             if (next === '\n') {
-                buffer += '<br>'; flush(); i += 2; continue;
+                buffer += plain?' ':'<br>'; flush(); i += 2; continue;
             }
             if ('*_~\\#-=+.()[]><:!'.includes(next)) {
-                buffer += escapes[next] ?? next; i += 2; continue;
+                buffer += plain?next:(escapes[next] ?? next); i += 2; continue;
             }
         }
         if (events.has(i)) {
             flush();
-            const [style, delta, length, extra] = events.get(i);
-            if(typeof style==='string'){
+            const [style, delta, length, extra, alt] = events.get(i);
+            if(style==='image'){
+                syncStyles();html+=plain?alt:'<img src="'+escapeHTML(delta)+'" alt="'+escapeHTML(alt)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;
+            }else if(typeof style==='string'){
                 while(nesting.length)html+='</'+tags[nesting.pop()]+'>';
-                if(style==='end'){html+='</a>';i+=delta;}
-                else if(style==='link'){html+='<a href="'+escapeHTML(delta)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;}
-                else {html+='<a href="'+escapeHTML(delta)+'">';buffer+=escapeHTML(delta);flush();while(nesting.length)html+='</'+tags[nesting.pop()]+'>';html+='</a>';i+=length;}
+                if(style==='end'){if(!plain)html+='</a>';i+=delta;}
+                else if(style==='link'){if(!plain)html+='<a href="'+escapeHTML(delta)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;}
+                else {if(!plain)html+='<a href="'+escapeHTML(delta)+'">';buffer+=plain?delta:escapeHTML(delta);flush();while(nesting.length)html+='</'+tags[nesting.pop()]+'>';if(!plain)html+='</a>';i+=length;}
             }else{active[style]+=delta;i+=length;}
             continue;
         }
         if (char === '\n') {
             const hard = buffer.endsWith('  ');
             if (hard) buffer = buffer.replace(/ +$/, '');
-            buffer += hard ? '<br>' : ' '; flush();
+            buffer += hard&&!plain ? '<br>' : ' '; flush();
         } else {
-            buffer += escapes[char] ?? char;
+            buffer += plain?char:(escapes[char] ?? char);
         }
         i++;
     }
     flush();
     while (nesting.length) html += '</' + tags[nesting.pop()] + '>';
-    return html + '</' + tag + '>';
+    return plain?html:html + '</' + tag + '>';
 }
 
 // Columns, not UTF-16 offsets, determine list nesting.

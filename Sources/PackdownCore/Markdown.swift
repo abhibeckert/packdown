@@ -28,10 +28,11 @@ public enum MarkdownInline: Equatable, Sendable {
     case hardBreak(style: MarkdownStyle)
     case softBreak(style: MarkdownStyle)
     indirect case link(destination: String, title: String?, label: [MarkdownInline])
+    case image(destination: String, title: String?, alt: String, style: MarkdownStyle)
 
     public var style: MarkdownStyle {
         switch self {
-        case .text(_, let style), .hardBreak(let style), .softBreak(let style): style
+        case .text(_, let style), .hardBreak(let style), .softBreak(let style), .image(_, _, _, let style): style
         case .link(_, _, let label): label.dropFirst().reduce(label.first?.style ?? []) { $0.intersection($1.style) }
         }
     }
@@ -43,6 +44,8 @@ public enum MarkdownInline: Equatable, Sendable {
         case .softBreak(let formats): .softBreak(style: formats.subtracting(style))
         case .link(let destination, let title, let label):
             .link(destination: destination, title: title, label: label.map { $0.removing(style) })
+        case .image(let destination, let title, let alt, let formats):
+            .image(destination: destination, title: title, alt: alt, style: formats.subtracting(style))
         }
     }
 }
@@ -221,13 +224,22 @@ public struct MarkdownDocument: Equatable, Sendable {
             case .link(let destination, let title, let label):
                 let text = renderInlines(label.map { $0.removing(inline.style) }, insideLink: true)
                 guard MarkdownURL.isSafe(destination) else { result += text; continue }
-                let url = destination.map { ["(", ")", "<", ">"].contains($0) ? "\\" + String($0) : String($0) }.joined()
-                let suffix = title.map { " \"" + $0.map { $0 == "\\" || $0 == "\"" ? "\\" + String($0) : String($0) }.joined() + "\"" } ?? ""
-                result += "[" + text + "](" + url + suffix + ")"
+                result += "[" + text + "](" + renderDestination(destination, title: title) + ")"
+            case .image(let destination, let title, let alt, _):
+                let text = escapeMarkdown(alt, protectURLs: false)
+                if MarkdownURL.isSafeImage(destination) {
+                    result += "![" + text + "](" + renderDestination(destination, title: title) + ")"
+                } else { result += text }
             }
         }
         result += nesting.transition(to: [], open: { $0.marker }, close: { $0.marker })
         return result
+    }
+
+    private static func renderDestination(_ destination: String, title: String?) -> String {
+        let url = destination.map { ["(", ")", "<", ">"].contains($0) ? "\\" + String($0) : String($0) }.joined()
+        let suffix = title.map { " \"" + $0.map { $0 == "\\" || $0 == "\"" ? "\\" + String($0) : String($0) }.joined() + "\"" } ?? ""
+        return url + suffix
     }
 
     private static func renderList(_ list: MarkdownList, alternate: Bool = false) -> String {

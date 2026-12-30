@@ -16,6 +16,7 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginStrikethrough, endStrikethrough
         case beginLink(destination: String, title: String?), endLink
         case automaticLink(String)
+        case image(destination: String, title: String?, alt: String, labelRange: Range<String.Index>)
         case text(String)
         case hardBreak, softBreak
     }
@@ -62,13 +63,27 @@ public enum MarkdownParser {
         MarkdownDocumentBuilder.build(source)
     }
 
+    private static func plainLabel(_ text: String) -> String {
+        var result = ""
+        _ = scan(text, inlineOnly: true) { event in
+            switch event.kind {
+            case .text(let text), .automaticLink(let text): result += text
+            case .image(_, _, let alt, _): result += alt
+            case .hardBreak, .softBreak: result += " "
+            default: break
+            }
+            return true
+        }
+        return result
+    }
+
     // A generic character collection also permits deterministic tests of how
     // much input is inspected before cancellation.
-    static func scan<Source: Collection>(_ source: Source, _ consume: (MarkdownEvent) -> Bool) -> Bool
+    static func scan<Source: Collection>(_ source: Source, inlineOnly: Bool = false, _ consume: (MarkdownEvent) -> Bool) -> Bool
         where Source.Element == Character, Source.Index == String.Index {
         let end = source.endIndex
         var index = source.startIndex
-        var paragraph = false
+        var paragraph = inlineOnly
         var heading: (level: Int, contentEnd: String.Index, lineEnd: String.Index, following: String.Index)?
         var limit = end
         var inlinePlan: [String.Index: (MarkdownEvent.Kind, String.Index)]?
@@ -380,11 +395,17 @@ public enum MarkdownParser {
                     p = isNewline(escaped) ? contentStart(after(next)) : after(next)
                     continue
                 }
+                if char == "!", next < limit, source[next] == "[",
+                   let match = LinkSyntax.inline(source, at: next, limit: link?.match.labelEnd ?? limit) {
+                    if MarkdownURL.isSafeImage(match.destination) {
+                        let label = match.labelStart..<match.labelEnd
+                        let alt = plainLabel(String(source[label]))
+                        events[p] = (.image(destination: match.destination, title: match.title, alt: alt, labelRange: label), match.finish)
+                    }
+                    p = match.finish; prior = ")"; continue
+                }
                 if link == nil, char == "[",
                    let match = LinkSyntax.inline(source, at: p, limit: limit) {
-                    // Image syntax is reserved for the image feature; do not
-                    // auto-link its destination while it remains literal.
-                    if prior == "!" { p = match.finish; prior = ")"; continue }
                     events[p] = (.beginLink(destination: match.destination, title: match.title), match.labelStart)
                     link = (match, pending.count)
                     p = match.labelStart
@@ -592,7 +613,7 @@ public enum MarkdownParser {
 
             if inlinePlan == nil, (
                 ((char == "*" || char == "_" || char == "~") && previous != char) ||
-                char == "[" ||
+                char == "[" || (char == "!" && next < limit && source[next] == "[") ||
                 ((char == "h" || char == "H") && LinkSyntax.boundary(previous) && LinkSyntax.httpPrefix(source, at: index, limit: limit)) ||
                 (char == "<" && next < limit && LinkSyntax.httpPrefix(source, at: next, limit: limit))
             ) {
@@ -693,6 +714,9 @@ enum MarkdownDocumentBuilder {
                     inlines.append(.link(destination: active.destination, title: active.title, label: label))
                 }
                 link = nil
+            case .image(let destination, let title, let alt, _):
+                flush()
+                inlines.append(.image(destination: destination, title: title, alt: alt, style: formats.style))
             case .automaticLink(let url):
                 flush()
                 inlines.append(.link(destination: url, title: nil, label: [.text(url, style: formats.style)]))

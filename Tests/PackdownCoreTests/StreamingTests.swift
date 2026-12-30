@@ -222,3 +222,20 @@ private struct MeasuredSource: Collection {
     }
     #expect(markers == ["[", "](/docs \"Title\")", "https://example.org"])
 }
+
+@Test func imageEventIncludesItsOriginalRangeAndPlainAlternative() {
+    let source = "![**Alt**](/image.png \"Title\")"
+    var seen = false
+    MarkdownParser.stream(source) { event in
+        if case .image(let destination, let title, let alt, let label) = event.kind {
+            #expect(destination == "/image.png")
+            #expect(title == "Title")
+            #expect(alt == "Alt")
+            #expect(String(source[event.range]) == source)
+            #expect(String(source[label]) == "**Alt**")
+            seen = true
+        }
+        return true
+    }
+    #expect(seen)
+}

@@ -67,6 +67,19 @@ function linkIcon() {
     svg.append(path);return svg;
 }
 
+function imageIcon() {
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 90 68');svg.setAttribute('data-markdown-format-icon','');
+    svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('d','M5 5H85V63H5Z M7 54L29 31L44 46L61 25L83 49');
+    path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
+    path.setAttribute('stroke-width','8');path.setAttribute('stroke-linejoin','round');
+    const sun=document.createElementNS(ns,'circle');
+    sun.setAttribute('cx','61');sun.setAttribute('cy','18');sun.setAttribute('r','5');sun.setAttribute('fill','currentColor');
+    svg.append(path,sun);return svg;
+}
+
 function listIcon(type) {
     const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
     svg.setAttribute('viewBox','0 0 100 68');
@@ -181,6 +194,7 @@ export class PackdownEditor extends HTMLElement {
             }
             packdown-editor [data-markdown-editor] blockquote > :last-child {margin-block-end:0}
             packdown-editor [data-markdown-editor] a {color:var(--markdown-link-color,LinkText)}
+            packdown-editor [data-markdown-editor] img {max-inline-size:100%;height:auto;cursor:pointer}
             packdown-editor [data-markdown-link-panel] {
                 position:absolute;z-index:4;right:0;top:2.6rem;max-width:100%;
                 display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;
@@ -298,7 +312,7 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-list-width:var(--markdown-format-button-width);
                 --markdown-strike-count:0;
                 --markdown-indent-width:0px;
-                --markdown-format-width:calc((3 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
+                --markdown-format-width:calc((4 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
                 width:var(--markdown-format-width);height:var(--markdown-toolbar-row-height);
                 transition:width var(--markdown-slide),height var(--markdown-slide);
             }
@@ -467,17 +481,17 @@ export class PackdownEditor extends HTMLElement {
                 display:block;flex:none;pointer-events:none;
                 width:auto;height:calc(68 * var(--markdown-mark-unit));
             }
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link]) {position:relative;isolation:isolate}
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])::before {
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link],[data-markdown-action=image]) {position:relative;isolation:isolate}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link],[data-markdown-action=image])::before {
                 content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
                 width:calc(128 * var(--markdown-mark-unit));height:calc(128 * var(--markdown-mark-unit));
                 border-radius:calc(15 * var(--markdown-mark-unit));
                 background:var(--markdown-toolbar-color,ButtonText);
                 opacity:0;z-index:-1;pointer-events:none;transition:opacity 120ms ease;
             }
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link]) > svg {transition:color 120ms ease}
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])[aria-pressed=true]::before {opacity:1}
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])[aria-pressed=true] > svg {
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link],[data-markdown-action=image]) > svg {transition:color 120ms ease}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link],[data-markdown-action=image])[aria-pressed=true]::before {opacity:1}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link],[data-markdown-action=image])[aria-pressed=true] > svg {
                 color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface));
             }
             @container (max-width: 420px) {
@@ -502,8 +516,8 @@ export class PackdownEditor extends HTMLElement {
                 packdown-editor [data-markdown-mode-highlight],
                 packdown-editor [data-mode-copy],
                 packdown-editor [data-markdown-mode] > button::after,
-                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])::before,
-                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link]) > svg {transition:none}
+                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link],[data-markdown-action=image])::before,
+                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link],[data-markdown-action=image]) > svg {transition:none}
             }
             packdown-editor textarea[data-markdown-source] {
                 display:block;box-sizing:border-box;width:100%;flex:1 1 auto;min-height:6em;
@@ -528,7 +542,7 @@ export class PackdownEditor extends HTMLElement {
             <div data-markdown-menu role="toolbar" aria-label="Formatting tools" hidden>
                 <div data-markdown-menu-content>
                     <div data-markdown-actions inert>
-                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><button type="button" data-markdown-action="link" aria-label="Link" aria-pressed="false" aria-expanded="false"></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
+                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><button type="button" data-markdown-action="link" aria-label="Link" aria-pressed="false" aria-expanded="false"></button><button type="button" data-markdown-action="image" aria-label="Image" aria-pressed="false" aria-expanded="false"></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
                         <packdown-switch data-markdown-mode label="Editor mode"></packdown-switch>
                     </div>
                 </div>
@@ -560,7 +574,7 @@ export class PackdownEditor extends HTMLElement {
         }
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const action=button.dataset.markdownAction;
-            button.append(action==='link'?linkIcon():['indent','outdent'].includes(action)?indentIcon(action):formatIcon(action));
+            button.append(action==='image'?imageIcon():action==='link'?linkIcon():['indent','outdent'].includes(action)?indentIcon(action):formatIcon(action));
         }
         this.listSwitch=this.root.querySelector('[data-markdown-list]');
         this.listSwitch.allowEmptySelection=true;
@@ -583,6 +597,7 @@ export class PackdownEditor extends HTMLElement {
             }
         });
         this.linkButton=this.root.querySelector('[data-markdown-action=link]');
+        this.imageButton=this.root.querySelector('[data-markdown-action=image]');
         this.linkPanel=this.root.querySelector('[data-markdown-link-panel]');
         this.linkURL=this.linkPanel.querySelector('input');
         this.linkPanel.addEventListener('input',event=>{event.stopPropagation();this.applyLink();});
@@ -596,7 +611,7 @@ export class PackdownEditor extends HTMLElement {
             if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.cancelLinkPanel();}
         });
         this.linkPanel.addEventListener('focusout',()=>setTimeout(()=>{
-            if(!this.linkPanel.hidden&&!this.linkEdit?.updating&&!this.linkPanel.contains(document.activeElement)&&document.activeElement!==this.linkButton)this.closeLinkPanel(false);
+            if(!this.linkPanel.hidden&&!this.linkEdit?.updating&&!this.linkPanel.contains(document.activeElement)&&document.activeElement!==this.linkButton&&document.activeElement!==this.imageButton)this.closeLinkPanel(false);
         },0));
         this.root.packdownUpdateList=value=>this.updateList(value);
         this.root.packdownSetTask=(item,checked)=>this.setTask(item,checked);
@@ -647,8 +662,15 @@ export class PackdownEditor extends HTMLElement {
                 toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
             }
             const format = event.target.closest?.('[data-markdown-formatting] > button')?.dataset.markdownAction;
-            if(format==='link'){
-                event.preventDefault();event.stopImmediatePropagation();this.openLinkPanel();return;
+            if(format==='link'||format==='image'){
+                event.preventDefault();event.stopImmediatePropagation();this.openLinkPanel(format);return;
+            }
+            const image=event.target.closest?.('[data-markdown-editor] img');
+            if(image&&this.editor.contentEditable==='true'){
+                event.preventDefault();
+                const range=document.createRange();range.selectNode(image);
+                const selection=window.getSelection();this.editor.focus();selection.removeAllRanges();selection.addRange(range);
+                this.updateLink();return;
             }
             if(event.target.closest?.('[data-markdown-editor] a'))event.preventDefault();
             if (this.mode === 'markdown' && format) {
@@ -850,7 +872,7 @@ export class PackdownEditor extends HTMLElement {
         }
     }
 
-    linkContext() {
+    linkContext(kind='link') {
         if(this.hasAttribute('disabled')||this.hasAttribute('readonly'))return null;
         if(this.mode==='markdown'){
             const source=this.sourceEditor;
@@ -858,59 +880,76 @@ export class PackdownEditor extends HTMLElement {
             const {start,lines,selectionStart,selectionEnd}=this.sourceLines();
             if(lines.length!==1)return null;
             this.foundLink=null;
-            this.root.packdownFindLink?.(this.root,lines[0],selectionStart-start,selectionEnd-start);
+            this.root.packdownFindLink?.(this.root,lines[0],selectionStart-start,selectionEnd-start,kind);
             if(this.foundLink){
                 const found=this.foundLink;
-                return {...found,start:found.start+start,end:found.end+start,
+                return {...found,kind,start:found.start+start,end:found.end+start,
                     labelStart:found.labelStart+start,labelEnd:found.labelEnd+start,mode:'markdown'};
             }
-            return {mode:'markdown',start:selectionStart,end:selectionEnd,labelStart:selectionStart,labelEnd:selectionEnd};
+            return {mode:'markdown',kind,start:selectionStart,end:selectionEnd,labelStart:selectionStart,labelEnd:selectionEnd};
         }
         const selection=window.getSelection();
         if(!selection?.rangeCount||!this.editor.contains(selection.anchorNode)||!this.editor.contains(selection.focusNode))return null;
+        if(kind==='image'){
+            const range=selection.getRangeAt(0).cloneRange();
+            const image=range.startContainer===range.endContainer&&range.endOffset===range.startOffset+1
+                ? range.startContainer.childNodes[range.startOffset] : null;
+            if(image?.nodeName==='IMG'){
+                return {mode:'rich',kind,range,anchor:image,url:image.getAttribute('src'),alt:image.getAttribute('alt')??'',title:image.getAttribute('title')};
+            }
+            return {mode:'rich',kind,range,alt:range.toString().replace(/\s+/g,' ').trim()};
+        }
         const anchor=node=>(node.nodeType===1?node:node.parentElement)?.closest('a');
         const from=anchor(selection.anchorNode),to=anchor(selection.focusNode);
         if(from&&from===to){
             const range=document.createRange();range.selectNodeContents(from);
-            return {mode:'rich',range,url:from.getAttribute('href'),title:from.getAttribute('title')};
+            return {mode:'rich',kind,range,url:from.getAttribute('href'),title:from.getAttribute('title')};
         }
-        return {mode:'rich',range:selection.getRangeAt(0).cloneRange()};
+        return {mode:'rich',kind,range:selection.getRangeAt(0).cloneRange()};
     }
 
     updateLink() {
         if(!this.linkPanel||!this.linkPanel.hidden)return;
-        const context=this.linkContext();
-        this.linkButton.setAttribute('aria-pressed',String(context?.url!=null));
+        this.linkButton.setAttribute('aria-pressed',String(this.linkContext('link')?.url!=null));
+        this.imageButton.setAttribute('aria-pressed',String(this.linkContext('image')?.url!=null));
     }
 
-    openLinkPanel() {
-        if(!this.linkPanel.hidden){this.closeLinkPanel(true);return;}
-        let context=this.linkContext();
-        if(!context){(this.mode==='rich'?this.editor:this.sourceEditor).focus();context=this.linkContext();}
+    openLinkPanel(kind='link') {
+        if(!this.linkPanel.hidden){
+            const same=this.linkEdit?.kind===kind;this.closeLinkPanel(true);if(same)return;
+        }
+        let context=this.linkContext(kind);
+        if(!context){(this.mode==='rich'?this.editor:this.sourceEditor).focus();context=this.linkContext(kind);}
         if(!context)return;
-        context.generated=context.mode==='rich'?context.range.collapsed:context.start===context.end;
+        context.generated=kind==='image'||(context.mode==='rich'?context.range.collapsed:context.start===context.end);
+        context.existingImage=kind==='image'&&context.url!=null;
         context.originalValue=this.value;context.steps=0;
         if(context.mode==='markdown'){
             context.label=this.sourceEditor.value.slice(context.labelStart,context.labelEnd);
+            if(kind==='image'&&!context.existingImage)context.label=context.label.replace(/[\[\]]/g,'\\$&');
             context.originalSelection=[this.sourceEditor.selectionStart,this.sourceEditor.selectionEnd];
         }else context.originalRange=context.range.cloneRange();
         this.linkEdit=context;
         this.linkURL.value=context.url??'';
         this.linkPanel.querySelector('[data-markdown-link-error]').textContent='';
-        this.linkPanel.hidden=false;this.linkButton.setAttribute('aria-expanded','true');
+        this.linkPanel.setAttribute('aria-label',kind==='image'?'Edit image':'Edit link');
+        this.linkURL.setAttribute('aria-label',kind==='image'?'Image URL':'Link URL');
+        this.linkPanel.hidden=false;(kind==='image'?this.imageButton:this.linkButton).setAttribute('aria-expanded','true');
         this.linkURL.focus();this.linkURL.select();
     }
 
     closeLinkPanel(restore) {
         const edit=this.linkEdit;
-        this.linkPanel.hidden=true;this.linkEdit=null;this.linkButton.setAttribute('aria-expanded','false');
+        this.linkPanel.hidden=true;this.linkEdit=null;this.linkButton.setAttribute('aria-expanded','false');this.imageButton.setAttribute('aria-expanded','false');
         edit?.anchor?.removeAttribute('data-packdown-live-link');
         if(restore&&edit?.mode===this.mode){
             if(edit.mode==='rich'){
                 this.editor.focus();const selection=window.getSelection();
                 selection.removeAllRanges();
                 if(edit.generated&&edit.anchor?.isConnected){
-                    const range=document.createRange();range.setStartAfter(edit.anchor);range.collapse(true);selection.addRange(range);
+                    const range=document.createRange();
+                    if(edit.existingImage)range.selectNode(edit.anchor);else{range.setStartAfter(edit.anchor);range.collapse(true);}
+                    selection.addRange(range);
                 }else selection.addRange(edit.range);
             }else{
                 this.sourceEditor.focus();this.sourceEditor.setSelectionRange(edit.labelStart,edit.labelEnd);
@@ -954,7 +993,7 @@ export class PackdownEditor extends HTMLElement {
         if(!edit||edit.updating||edit.mode!==this.mode||this.hasAttribute('readonly')||this.hasAttribute('disabled'))return;
         const url=this.linkURL.value.trim(),remove=!url;
         const error=this.linkPanel.querySelector('[data-markdown-link-error]');
-        if(!remove&&!this.root.packdownSafeURL?.(url)){
+        if(!remove&&!(edit.kind==='image'?this.root.packdownSafeImageURL?.(url):this.root.packdownSafeURL?.(url))){
             error.textContent='Enter a safe URL.';return;
         }
         error.textContent='';
@@ -973,10 +1012,19 @@ export class PackdownEditor extends HTMLElement {
                 if(remove){
                     document.execCommand('delete',false,'');edit.anchor=null;
                 }else{
-                    const anchor=document.createElement('a');anchor.setAttribute('href',url);anchor.textContent=url;
+                    // The template is inert; do not assign a URL to a
+                    // detached image (which could start an extra fetch).
+                    const template=document.createElement('template');
+                    const anchor=template.content.ownerDocument.createElement(edit.kind==='image'?'img':'a');
+                    if(edit.kind==='image'){
+                        anchor.setAttribute('alt',edit.alt??'');
+                        if(edit.title!=null)anchor.setAttribute('title',edit.title);
+                        anchor.setAttribute('loading','lazy');anchor.setAttribute('referrerpolicy','no-referrer');
+                        anchor.setAttribute('src',url);
+                    }else{anchor.setAttribute('href',url);anchor.textContent=url;}
                     anchor.dataset.packdownLiveLink='';
                     document.execCommand('insertHTML',false,anchor.outerHTML);
-                    edit.anchor=this.editor.querySelector('a[data-packdown-live-link]');
+                    edit.anchor=this.editor.querySelector('[data-packdown-live-link]');
                 }
             }else{
                 document.execCommand(remove?'unlink':'createLink',false,remove?'':url);
@@ -996,18 +1044,18 @@ export class PackdownEditor extends HTMLElement {
                 }
             }
         }else{
-            const label=edit.generated?(remove?'':url.replace(/[\[\]]/g,'\\$&')):edit.label;
-            const visible=remove&&edit.automatic?label.replace(/^(https?):/i,'$1\\:'):label;
+            const label=edit.kind==='image'?edit.label:edit.generated?(remove?'':url.replace(/[\[\]]/g,'\\$&')):edit.label;
+            const visible=remove&&edit.kind==='image'?(edit.existingImage?'':label):remove&&edit.automatic?label.replace(/^(https?):/i,'$1\\:'):label;
             const destination=url.replace(/[()<>]/g,'\\$&');
             const title=edit.title==null?'':' "'+edit.title.replace(/[\\"]/g,'\\$&')+'"';
-            const text=remove?visible:'['+label+']('+destination+title+')';
-            const first=edit.start+(remove?0:1),last=first+(remove?visible.length:label.length);
+            const text=remove?visible:(edit.kind==='image'?'![':'[')+label+']('+destination+title+')';
+            const first=edit.start+(remove?0:edit.kind==='image'?2:1),last=first+(remove?visible.length:label.length);
             this.replaceSourceLines(edit.start,edit.end,text,first,last);
             edit.end=edit.start+text.length;edit.labelStart=first;edit.labelEnd=last;
         }
         if(this.value!==before)edit.steps++;
         edit.url=remove?null:url;
-        this.linkButton.setAttribute('aria-pressed',String(!remove));
+        (edit.kind==='image'?this.imageButton:this.linkButton).setAttribute('aria-pressed',String(!remove));
         this.linkURL.focus();this.linkURL.setSelectionRange(from,to);
         edit.updating=false;
     }
@@ -1348,7 +1396,7 @@ export class PackdownEditor extends HTMLElement {
         this.updateLink();
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const command = button.dataset.markdownAction;
-            if(command==='indent'||command==='outdent'||command==='link')continue;
+            if(command==='indent'||command==='outdent'||command==='link'||command==='image')continue;
             const active = this.sourceFormatEdit(command).active;
             button.setAttribute('aria-pressed',String(active));
             if (command === 'strikeThrough') {

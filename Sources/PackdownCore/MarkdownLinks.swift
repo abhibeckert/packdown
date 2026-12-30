@@ -18,6 +18,15 @@ public enum MarkdownURL {
         default: return false
         }
     }
+
+    /// Images may use HTTP(S) or relative destinations, not executable,
+    /// file, data, telephone or mail schemes. Empty sources are not fetched.
+    public static func isSafeImage(_ value: String) -> Bool {
+        guard !value.isEmpty, isSafe(value) else { return false }
+        let lower = value.lowercased()
+        return !lower.hasPrefix("mailto:") && !lower.hasPrefix("tel:")
+    }
+
 }
 
 // Local syntax lookahead is bounded, and never crosses a physical line.

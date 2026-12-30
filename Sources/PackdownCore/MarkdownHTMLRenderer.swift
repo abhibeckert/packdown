@@ -19,6 +19,8 @@ public enum MarkdownHTMLRenderer {
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough: formats.apply(event.kind)
             case .beginLink(let destination, let title): writer.beginLink(destination, title: title)
             case .endLink: writer.endLink()
+            case .image(let destination, let title, let alt, _):
+                writer.append(.image(destination: destination, title: title, alt: alt, style: formats.style))
             case .automaticLink(let url):
                 writer.append(.link(destination: url, title: nil, label: [.text(url, style: formats.style)]))
             case .text(let value): writer.append(.text(value, style: formats.style))
@@ -173,9 +175,20 @@ public enum MarkdownHTMLRenderer {
             content += "</a>"
         }
 
+        // Attribute delimiters are ASCII code points, not graphemes. A
+        // quote with a combining mark must still be escaped as a quote.
         static func escaped(_ value: String) -> String {
             var output = ""
-            appendEscaped(value, to: &output)
+            for scalar in value.unicodeScalars {
+                switch scalar.value {
+                case 38: output += "&amp;"
+                case 60: output += "&lt;"
+                case 62: output += "&gt;"
+                case 34: output += "&quot;"
+                case 39: output += "&#39;"
+                default: output.unicodeScalars.append(scalar)
+                }
+            }
             return output
         }
 
@@ -207,6 +220,12 @@ public enum MarkdownHTMLRenderer {
                 } else {
                     for part in label { append(part) }
                 }
+            case .image(let destination, let title, let alt, _):
+                if MarkdownURL.isSafeImage(destination) {
+                    content += "<img src=\"" + Self.escaped(destination) + "\" alt=\"" + Self.escaped(alt) + "\""
+                    if let title { content += " title=\"" + Self.escaped(title) + "\"" }
+                    content += ">"
+                } else { Self.appendEscaped(alt, to: &content) }
             case .hardBreak: content += "<br>"
             case .softBreak: content += " "
             }
