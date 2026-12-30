@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Packdown browser tests</title>
+<style>:root {color-scheme: light dark; font:16px/1.5 system-ui,sans-serif} #fixture {width:100%;} </style>
+<h1>Packdown browser tests</h1>
+<div id="fixture"></div>
+<pre id="results"></pre>
+<script type="module">
+    import {registerTests} from './MarkdownEditor.test.js';
+    const tests = [], results = document.querySelector('#results'), fixture = document.querySelector('#fixture');
+    registerTests((name, run) => tests.push({name, run}));
+    let passed = 0;
+    const failures = [];
+    for (const {name,run} of tests) {
+        try {
+            await run({mount:node=>fixture.append(node)});
+            passed++;
+            results.textContent += 'PASS '+name+'\n';
+        } catch (error) {
+            failures.push({name,error:String(error)});
+            results.textContent += 'FAIL '+name+': '+error+'\n';
+        } finally {
+            fixture.replaceChildren();
+        }
+    }
+    window.testResults = {passed, total:tests.length, failures};
+    results.textContent += `\n${passed}/${tests.length} passed.`;
+</script>
+</html>

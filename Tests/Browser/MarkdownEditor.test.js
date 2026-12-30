@@ -1,0 +1,774 @@
+import {makeEditor as makePrototype} from './fixture.js';
+import {equal} from './assertions.js';
+
+// Tests use isolated preferences, not the interactive playground's saved state.
+function prototype(source,theme='default') {
+    const fixture=makePrototype(source,theme);
+    fixture.field.preferenceStorage=null;
+    return fixture;
+}
+
+async function fixture(context, source, theme = 'default') {
+    const f = prototype(source, theme);
+    context.mount(f.field);
+    await f.mount();
+    return {root:f.root, editor:f.root.querySelector('[data-markdown-editor]'), output:f.root.querySelector('[data-markdown-output]')};
+}
+
+function select(node, begin, end = begin) {
+    const range = document.createRange();
+    range.setStart(node, begin); range.setEnd(node, end);
+    const selection = window.getSelection();
+    selection.removeAllRanges(); selection.addRange(range);
+}
+function enter(editor, shiftKey = false) {
+    editor.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', shiftKey, bubbles:true, cancelable:true}));
+}
+function insert(text) { document.execCommand('insertText', false, text); }
+
+export function registerTests(test) {
+    test('WASM renders paragraphs, hard breaks, bold and inert HTML while preserving original source', async context => {
+        const text = 'A **bold** line  \nNext\n\n<script>not HTML</script>';
+        const f = await fixture(context,text);
+        equal(f.editor.querySelectorAll('p').length,2);
+        equal(f.editor.querySelector('strong').textContent,'bold');
+        equal(f.editor.querySelectorAll('br').length,1);
+        equal(f.editor.querySelector('script'),null);
+        equal(f.output.value,text);
+    });
+    test('WASM renders Unicode grapheme clusters and escapes HTML', async context => {
+        const source = '**Café 👩🏽‍💻** and e\u0301, 中文, & <script>';
+        const f = await fixture(context, source);
+        equal(f.editor.querySelector('strong').textContent, 'Café 👩🏽‍💻');
+        equal(f.editor.querySelector('script'), null);
+        equal(f.editor.textContent, 'Café 👩🏽‍💻 and e\u0301, 中文, & <script>');
+        equal(f.output.value, source);
+    });
+    test('Enter creates another paragraph; Shift-Enter creates an explicit hard break', async context => {
+        const f = await fixture(context,'Alpha');
+        f.editor.focus();
+        select(f.editor.querySelector('p').firstChild,5);
+        enter(f.editor);
+        insert('Beta');
+        enter(f.editor,true);
+        insert('Gamma');
+        equal(f.output.value,'Alpha\n\nBeta  \nGamma');
+        equal(f.editor.querySelectorAll('p').length,2);
+        equal(f.editor.innerText.includes('Beta\nGamma'),true);
+    });
+    test('toolbar applies bold and remains open until explicitly dismissed', async context => {
+        const f = await fixture(context,'Alpha Beta');
+        const menu = f.root.querySelector('[data-markdown-menu]');
+        const trigger = f.root.querySelector('[data-markdown-action=menu]');
+        f.editor.focus(); select(f.editor.querySelector('p').firstChild,6,10);
+        trigger.click(); equal(menu.hidden,false);
+        menu.querySelector('[data-markdown-action=bold]').click();
+        equal(menu.hidden,false);
+        equal(f.output.value,'Alpha **Beta**');
+        equal(f.editor.querySelector('b,strong').textContent,'Beta');
+        const outside=document.createElement('button');
+        f.root.closest('packdown-editor').after(outside);
+        outside.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+        outside.focus();
+        equal(menu.hidden,false);
+        f.editor.focus();
+        equal(menu.hidden,false);
+        f.editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        equal(menu.hidden,true);
+        trigger.click(); equal(menu.hidden,false);
+        trigger.click(); equal(menu.hidden,true);
+    });
+    test('typing paired bold markers applies formatting, and the floating toolbar can remove it', async context => {
+        const f = await fixture(context,'Before ');
+        f.editor.focus(); select(f.editor.querySelector('p').firstChild,7);
+        // Individual native insertions trigger the same input events as typing.
+        for (const char of '**word**') insert(char);
+        await new Promise(resolve => setTimeout(resolve, 40));
+        equal(f.editor.querySelector('strong,b')?.textContent,'word');
+        equal(f.output.value,'Before **word**');
+        const word=f.editor.querySelector('strong,b').firstChild;
+        select(word,0,4);
+        document.dispatchEvent(new Event('selectionchange'));
+        const floating=f.root.querySelector('[data-markdown-floating]');
+        equal(floating.hidden,false);
+        floating.querySelector('button').click();
+        equal(f.output.value,'Before word');
+    });
+
+    test('the editor has a Markdown value and submits through its named textarea', async context => {
+        const form = document.createElement('form');
+        const f = prototype('First');
+        form.append(f.field);
+        context.mount(form);
+        await f.mount();
+        equal(f.field.value,'First');
+        equal(new FormData(form).get('markdown'),'First');
+        equal(new FormData(form).getAll('markdown').length,1);
+        f.field.value = 'Set **bold**';
+        equal(f.field.value,'Set **bold**');
+        equal(f.root.querySelector('strong').textContent,'bold');
+        equal(new FormData(form).get('markdown'),'Set **bold**');
+        f.field.setAttribute('disabled','');
+        equal(new FormData(form).has('markdown'),false);
+        equal(f.root.querySelector('[data-markdown-editor]').contentEditable,'false');
+    });
+
+    test('paired content themes follow browser preference and live changes without altering Markdown', async context => {
+        const original = window.matchMedia;
+        const query = new EventTarget();
+        query.matches = false;
+        query.media = '(prefers-color-scheme: dark)';
+        window.matchMedia = value => value === query.media ? query : original.call(window,value);
+        const f = prototype('**Before**');
+        f.field.contentThemes = {
+            light:{background:'#fff9e9',color:'#331d13',font:'18px/1.6 Georgia,serif',padding:'20px',paragraphMargin:'17px'},
+            dark:{background:'#241a17',color:'#f5e6d6',padding:'24px',paragraphMargin:'21px'}
+        };
+        try {
+            context.mount(f.field);
+            await f.mount();
+            const editor = f.field.editor;
+            const toolbar = f.root.querySelector('[data-markdown-menu]');
+            const toolbarColor = getComputedStyle(toolbar).color;
+            equal(editor.dataset.contentColorScheme,'light');
+            equal(getComputedStyle(f.field).backgroundColor,'rgb(255, 249, 233)');
+            equal(getComputedStyle(editor).backgroundColor,'rgba(0, 0, 0, 0)');
+            equal(getComputedStyle(f.root).backgroundColor,'rgba(0, 0, 0, 0)');
+            equal(getComputedStyle(f.field.sourceEditor).backgroundColor,'rgba(0, 0, 0, 0)');
+            equal(getComputedStyle(editor).color,'rgb(51, 29, 19)');
+            equal(getComputedStyle(editor).paddingTop,'20px');
+            equal(getComputedStyle(editor.querySelector('p')).marginBottom,'17px');
+            query.matches = true;
+            query.dispatchEvent(new Event('change'));
+            equal(editor.dataset.contentColorScheme,'dark');
+            equal(getComputedStyle(f.field).backgroundColor,'rgb(36, 26, 23)');
+            equal(getComputedStyle(editor).backgroundColor,'rgba(0, 0, 0, 0)');
+            equal(getComputedStyle(editor).color,'rgb(245, 230, 214)');
+            equal(getComputedStyle(editor).fontSize,'18px');
+            equal(getComputedStyle(editor).paddingTop,'24px');
+            equal(getComputedStyle(editor.querySelector('p')).marginBottom,'21px');
+            equal(getComputedStyle(toolbar).color,toolbarColor);
+            equal(f.field.value,'**Before**');
+            query.matches = false;
+            query.dispatchEvent(new Event('change'));
+            equal(editor.dataset.contentColorScheme,'light');
+            equal(getComputedStyle(f.field).backgroundColor,'rgb(255, 249, 233)');
+            equal(getComputedStyle(editor).color,'rgb(51, 29, 19)');
+            equal(f.field.value,'**Before**');
+        } finally {
+            f.field.remove();
+            window.matchMedia = original;
+        }
+    });
+
+    test('the default size and both resize dimensions respect available width', async context => {
+        const host = document.createElement('div');
+        host.style.width = '850px';
+        const f = prototype('Resize me');
+        host.append(f.field);
+        context.mount(host);
+        await f.mount();
+        equal(f.field.getBoundingClientRect().width,560);
+        equal(getComputedStyle(f.field).resize,'both');
+        equal(getComputedStyle(f.field).boxSizing,'border-box');
+        // Native CSS resizing updates the dimensions on the element.
+        f.field.style.width = '680px';
+        f.field.style.height = '300px';
+        equal(f.field.getBoundingClientRect().width,680);
+        equal(f.field.getBoundingClientRect().height,300);
+        const toolbar = f.root.querySelector('[data-markdown-toolbar]');
+        equal(f.field.editor.getBoundingClientRect().height >= 240,true);
+        equal(Math.abs(f.field.editor.getBoundingClientRect().bottom - f.field.getBoundingClientRect().bottom) <= 2,true);
+        equal(Math.abs(f.field.editor.getBoundingClientRect().top-toolbar.getBoundingClientRect().top)<1,true);
+        host.style.width = '320px';
+        equal(f.field.getBoundingClientRect().width,320);
+        equal(f.field.value,'Resize me');
+    });
+
+    test('toolbar switch changes between rich and source modes without mutating or reserializing source', async context => {
+        const f = prototype('Before __bold__  \nLine');
+        const form = document.createElement('form');
+        form.append(f.field);
+        context.mount(form);
+        await f.mount();
+        let edits = 0;
+        f.field.addEventListener('input', () => edits++);
+        const menu = f.root.querySelector('[data-markdown-menu]');
+        const trigger = f.root.querySelector('[data-markdown-action=menu]');
+        const mode = f.field.modeSwitch;
+        const choose = value => {
+            if (menu.hidden) trigger.click();
+            mode.querySelector('button[value="' + value + '"]').click();
+            equal(menu.hidden,false);
+        };
+        equal(mode.value,'rich');
+        choose('markdown');
+        equal(f.field.sourceEditor.hidden,false);
+        equal(f.field.editor.hidden,true);
+        equal(f.field.sourceEditor.value,'Before __bold__  \nLine');
+        equal(new FormData(form).get('markdown'),'Before __bold__  \nLine');
+        equal(document.activeElement,f.field.sourceEditor);
+        equal(edits,0);
+        choose('rich');
+        equal(f.field.editor.hidden,false);
+        equal(f.field.sourceEditor.hidden,true);
+        equal(f.field.value,'Before __bold__  \nLine');
+        equal(edits,0);
+        choose('markdown');
+        f.field.sourceEditor.value='New **bold**  \nNext';
+        f.field.sourceEditor.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(new FormData(form).get('markdown'),'New **bold**  \nNext');
+        equal(edits,1);
+        choose('rich');
+        equal(f.field.editor.querySelector('strong').textContent,'bold');
+        equal(f.field.editor.querySelector('br').tagName,'BR');
+        equal(f.field.value,'New **bold**  \nNext');
+        equal(edits,1);
+        equal(document.activeElement,f.field.editor);
+    });
+
+    test('standalone editor uses browser-native colours and focus without host styles', async context => {
+        const frame=document.createElement('iframe');
+        frame.style.width='700px';
+        frame.style.height='320px';
+        const loaded=new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+        frame.srcdoc=`<!doctype html><html><head></head><body>
+            <textarea id="native">Text</textarea>
+            <packdown-editor preference-key="" value="**Text**"></packdown-editor>
+            <script>
+            window.ready=import('/assets/Editor.js')
+                .then(()=>document.querySelector('packdown-editor').ready);
+            </script></body></html>`;
+        context.mount(frame); await loaded; await frame.contentWindow.ready;
+        const doc=frame.contentDocument, css=frame.contentWindow.getComputedStyle.bind(frame.contentWindow);
+        const field=doc.querySelector('packdown-editor'),native=doc.querySelector('#native');
+        const toolbar=field.root.querySelector('[data-markdown-toolbar]');
+        const trigger=toolbar.querySelector('[data-markdown-action=menu]');
+        equal(field.active,true);
+        const nativeButton=doc.createElement('button');nativeButton.textContent='Button';doc.body.append(nativeButton);
+        for(const scheme of ['light','dark']) {
+            doc.documentElement.style.colorScheme=scheme;
+            equal(css(field).backgroundColor,css(native).backgroundColor);
+            equal(css(field).color,css(native).color);
+            equal(css(toolbar).backgroundColor,css(nativeButton).backgroundColor);
+            equal(css(toolbar).color,css(nativeButton).color);
+            equal(css(field).borderTopWidth,'1px');
+            const border=css(field).borderTopColor;
+            field.editor.focus();
+            equal(css(field).outlineStyle,'auto');
+            equal(css(field).boxShadow,'none');
+            equal(css(field.editor).outlineStyle,'none');
+            equal(css(field).borderTopColor,border);
+            field.mode='markdown';
+            equal(css(field).outlineStyle,'auto');
+            equal(css(field.sourceEditor).outlineStyle,'none');
+            field.sourceEditor.blur();
+            equal(css(field).outlineStyle,'none');
+            field.mode='rich';
+            field.editor.blur();
+        }
+        field.style.setProperty('--markdown-toolbar-background','#234567');
+        field.style.setProperty('--markdown-toolbar-color','#ffffff');
+        field.style.setProperty('--markdown-frame-color','#777777');
+        field.style.setProperty('--markdown-focus-border','#abcdef');
+        field.style.setProperty('--markdown-focus-shadow','0 0 1px 1.5px #abcdef');
+        field.style.setProperty('--markdown-focus-outline','none');
+        equal(css(toolbar).backgroundColor,'rgb(35, 69, 103)');
+        equal(css(toolbar).color,'rgb(255, 255, 255)');
+        field.editor.focus();
+        equal(css(field).borderTopColor,'rgb(171, 205, 239)');
+        equal(css(field).boxShadow,'rgb(171, 205, 239) 0px 0px 1px 1.5px');
+        equal(css(field).outlineStyle,'none');
+        trigger.click();
+        equal(field.root.querySelector('[data-markdown-menu]').hidden,false);
+        field.modeSwitch.querySelector('button[value=markdown]').click();
+        equal(field.mode,'markdown');
+        equal(field.value,'**Text**');
+    });
+
+    test('editing uses an accent border and outside shadow without changing field geometry', async context => {
+        const f=prototype('Focus');
+        f.field.style.colorScheme='dark';
+        for (const [key,value] of Object.entries({
+            '--markdown-frame-color':'#5a3c35',
+            '--markdown-border-radius':'4px',
+            '--markdown-toolbar-background':'#5a3c35',
+            '--markdown-toolbar-color':'#f0e8df',
+            '--markdown-focus-border':'#e8bd75',
+            '--markdown-focus-outline':'none',
+            '--markdown-focus-shadow':'0 0 1px 1.5px #e8bd75',
+        })) f.field.style.setProperty(key,value);
+        context.mount(f.field);
+        await f.mount();
+        try {
+            const field=f.field;
+            const border=getComputedStyle(field).border;
+            const toolbar=f.root.querySelector('[data-markdown-toolbar]');
+            const toolbarColor=getComputedStyle(toolbar).backgroundColor;
+            equal(toolbarColor,'rgb(90, 60, 53)');
+            equal(getComputedStyle(toolbar).color,'rgb(240, 232, 223)');
+            equal(getComputedStyle(field).borderTopColor,toolbarColor);
+            equal(getComputedStyle(field).borderTopLeftRadius,'4px');
+            equal(getComputedStyle(f.root.querySelector('[data-markdown-mode-highlight]')).color,toolbarColor);
+            const size=[field.getBoundingClientRect().width,field.getBoundingClientRect().height];
+            const assertRing=()=>{
+                equal(getComputedStyle(field).boxShadow,'rgb(232, 189, 117) 0px 0px 1px 1.5px');
+                equal(getComputedStyle(field).borderTopColor,'rgb(232, 189, 117)');
+                equal(getComputedStyle(field).borderTopWidth,'1px');
+                equal(getComputedStyle(toolbar).backgroundColor,toolbarColor);
+                equal(field.getBoundingClientRect().width,size[0]);
+                equal(field.getBoundingClientRect().height,size[1]);
+            };
+            equal(getComputedStyle(field).boxShadow,'none');
+            field.editor.focus(); assertRing();
+            equal(getComputedStyle(field.editor).outlineStyle,'none');
+            field.mode='markdown'; assertRing();
+            equal(getComputedStyle(field.sourceEditor).outlineStyle,'none');
+            f.root.querySelector('[data-markdown-action=menu]').click();
+            assertRing();
+            field.sourceEditor.blur();
+            equal(getComputedStyle(field).boxShadow,'none');
+            equal(getComputedStyle(field).border,border);
+        } finally { f.field.remove(); }
+    });
+
+    test('editor mode uses SVG icons and its own neutral toolbar palette', async context => {
+        const f=prototype('**Text**');
+        context.mount(f.field); await f.mount();
+        const sw=f.field.modeSwitch;
+        const buttons=[...sw.querySelectorAll('button')];
+        const toolbar=f.root.querySelector('[data-markdown-toolbar]');
+        equal(buttons.length,2);
+        const frame=sw.querySelector('[data-markdown-mode-frame]');
+        const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        const settle=async()=>{
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
+        };
+        equal(frame.querySelectorAll('svg[data-frame-cap]').length,2);
+        trigger.click(); await settle();
+        equal(getComputedStyle(frame).color,getComputedStyle(toolbar).color);
+        equal(getComputedStyle(sw).borderTopWidth,'0px');
+        equal(getComputedStyle(buttons[1]).borderLeftWidth,'0px');
+        const switchRect=frame.getBoundingClientRect();
+        const switchHit=sw.getBoundingClientRect();
+        equal(Math.abs(switchRect.height-parseFloat(getComputedStyle(document.documentElement).fontSize)*21/16)<.1,true);
+        equal(Math.abs(switchRect.width/switchRect.height-406/128)<.04,true);
+        equal(switchHit.width>switchRect.width,true);
+        equal(switchHit.height>switchRect.height,true);
+        equal(Math.abs(buttons[0].getBoundingClientRect().height-switchHit.height)<1,true);
+        equal(Math.abs(buttons[1].getBoundingClientRect().height-switchHit.height)<1,true);
+        equal(Math.abs(buttons[0].getBoundingClientRect().right-buttons[1].getBoundingClientRect().left)<1,true);
+        equal(Math.abs(buttons[1].querySelector('svg').getBoundingClientRect().height-switchRect.height)<1,true);
+        const markdownSvg=buttons[1].querySelector('svg');
+        equal(Math.abs(markdownSvg.getBoundingClientRect().width/switchRect.height-208/128)<.01,true);
+        equal(markdownSvg.querySelector('path').getAttribute('transform'),'translate(30 30)');
+        equal(Math.abs((markdownSvg.querySelector('path').getBoundingClientRect().left-markdownSvg.getBoundingClientRect().left)/switchRect.height-30/128)<.01,true);
+        equal(buttons[0].getAttribute('aria-label'),'Rich Text');
+        equal(buttons[1].getAttribute('aria-label'),'Markdown');
+        for (const button of buttons) {
+            const icon=button.querySelector('svg');
+            equal(icon.getAttribute('viewBox'),'0 0 208 128');
+            equal(icon.querySelectorAll('path').length,1);
+            equal(icon.querySelector('path').getAttribute('fill'),'currentColor');
+            equal(icon.querySelector('text'),null);
+            equal(button.textContent,'');
+        }
+        const highlight=sw.querySelector('[data-markdown-mode-highlight]');
+        const copies=[...highlight.querySelectorAll('[data-mode-copy] svg')];
+        equal(copies.length,2);
+        const outlineInk=getComputedStyle(frame).color;
+        equal(getComputedStyle(highlight).backgroundColor,outlineInk);
+        equal(getComputedStyle(highlight).color===outlineInk,false);
+        for (let i=0;i<2;i++) {
+            equal(getComputedStyle(buttons[i]).color,outlineInk);
+            equal(copies[i].querySelector('path').getAttribute('d'),buttons[i].querySelector('path').getAttribute('d'));
+            equal(Math.abs(copies[i].getBoundingClientRect().left-buttons[i].querySelector('svg').getBoundingClientRect().left)<.1,true);
+            equal(Math.abs(copies[i].getBoundingClientRect().top-buttons[i].querySelector('svg').getBoundingClientRect().top)<.1,true);
+        }
+        equal(buttons[1].querySelector('path').getAttribute('d'),'M0 68V0H20L40 25 60 0H80V68H60V29L40 54 20 29V68Z M125 68 95 35H115V0H135V35H155Z');
+        const richClip=getComputedStyle(highlight).clipPath;
+        buttons[1].click();
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            await new Promise(resolve=>setTimeout(resolve,75));
+            equal(getComputedStyle(highlight).clipPath!==richClip,true);
+            const transition=highlight.getAnimations().find(a=>a.transitionProperty==='clip-path');
+            equal(Boolean(transition),true);
+            for(let i=0;i<2;i++) equal(Math.abs(copies[i].getBoundingClientRect().left-buttons[i].querySelector('svg').getBoundingClientRect().left)<.1,true);
+        }
+        await settle();
+        const markdownClip=getComputedStyle(highlight).clipPath;
+        equal(markdownClip!==richClip,true);
+        equal(f.field.mode,'markdown');
+        equal(f.field.value,'**Text**');
+        equal(getComputedStyle(buttons[0]).color,outlineInk);
+        equal(getComputedStyle(buttons[1]).color,outlineInk);
+        trigger.click(); await settle();
+        equal(buttons[0].getBoundingClientRect().width,0);
+        equal(buttons[1].getBoundingClientRect().width,trigger.getBoundingClientRect().width);
+        const collapsedClip=getComputedStyle(highlight).clipPath;
+        equal(collapsedClip!==markdownClip,true);
+        // The collapsed highlight retracts to the left edge of the outline.
+        equal(collapsedClip.includes('100%'),true);
+        trigger.click(); await settle();
+        equal(getComputedStyle(highlight).clipPath,markdownClip);
+        equal(getComputedStyle(f.root.querySelector('[data-markdown-menu] [data-markdown-action=bold]')).display!=='none',true);
+        const aaInk=buttons[0].querySelector('svg path').getBoundingClientRect();
+        const aaSegment=buttons[0].querySelector('svg').getBoundingClientRect();
+        const mdInk=buttons[1].querySelector('svg path').getBoundingClientRect();
+        equal(Math.abs((aaInk.left+aaInk.right)/2-(aaSegment.left+aaSegment.right)/2)<.1,true);
+        equal(aaInk.width<mdInk.width,true);
+        equal(Math.abs(aaInk.top-mdInk.top)<.1,true);
+        equal(Math.abs(aaInk.height-mdInk.height)<.1,true);
+        const boldButtons=[...f.root.querySelectorAll('[data-markdown-action=bold]')];
+        equal(boldButtons.length,2);
+        for (const button of boldButtons) {
+            const icon=button.querySelector('svg[data-markdown-bold-icon]');
+            equal(icon.getAttribute('viewBox'),'0 0 62.11 68');
+            equal(icon.querySelector('text'),null);
+            equal(button.textContent,'');
+            equal(icon.getAttribute('aria-hidden'),'true');
+            equal(Math.abs(parseFloat(getComputedStyle(icon).height)-mdInk.height)<.1,true);
+        }
+        equal(boldButtons[0].querySelector('path').getAttribute('d'),boldButtons[1].querySelector('path').getAttribute('d'));
+    });
+
+    test('collapsed mode segment expands by sliding real controls with no fades and a right-anchored hit area', async context => {
+        const host=document.createElement('div');
+        host.style.width='850px';
+        const f=prototype('Toolbar');
+        host.append(f.field); context.mount(host); await f.mount();
+        const toolbar=f.root.querySelector('[data-markdown-toolbar]');
+        const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        const menu=f.root.querySelector('[data-markdown-menu]');
+        const chevron=trigger.querySelector('[data-markdown-chevron]');
+        const actions=menu.querySelector('[data-markdown-actions]');
+        const formatting=menu.querySelector('[data-markdown-formatting]');
+        const bold=formatting.querySelector('button');
+        const sw=f.field.modeSwitch;
+        const frame=sw.querySelector('[data-markdown-mode-frame]');
+        const settle=async()=>{
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
+        };
+        const opacity=node=>Number(getComputedStyle(node).opacity);
+        const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const rect=node=>node.getBoundingClientRect();
+        const near=(a,b)=>equal(Math.abs(a-b)<1,true);
+        const hitRect=()=>JSON.stringify([rect(trigger).right,rect(trigger).y,rect(trigger).height]);
+        const toolbarColor=getComputedStyle(toolbar).backgroundColor;
+        for (const width of ['600px','320px']) {
+            f.field.style.width=width;
+            const narrow=width==='320px' || matchMedia('(max-width:640px)').matches;
+            for (const mode of ['rich','markdown']) {
+                f.field.mode=mode;
+                await settle();
+                const active=sw.querySelector('button[aria-checked=true]');
+                const inactive=sw.querySelector('button[aria-checked=false]');
+                const icon=active.querySelector('svg');
+                equal(getComputedStyle(toolbar).position,'absolute');
+                equal(getComputedStyle(toolbar).backgroundColor,toolbarColor);
+                near(rect(toolbar).right,rect(f.field).right-1);
+                near(rect(toolbar).top,rect(f.field).top+1);
+                near(rect(f.field.editor.hidden?f.field.sourceEditor:f.field.editor).top,rect(toolbar).top);
+                equal(menu.hidden,true);
+                equal(actions.inert,true);
+                near(rect(toolbar).width,rect(trigger).width);
+                near(rect(toolbar).height,rect(trigger).height);
+                near(rect(sw).width,rect(trigger).width);
+                near(rect(frame).width/rect(frame).height,208/128);
+                near(rect(inactive).width,0);
+                equal(rect(chevron).left>=rect(trigger).right,true);
+                equal(opacity(icon),1);equal(opacity(actions),1);
+                const target=hitRect(), closedIcon=rect(icon).left, closedChevron=rect(chevron).left;
+                const closedWidth=rect(trigger).width;
+                const editor=f.field.editor.hidden?f.field.sourceEditor:f.field.editor;
+                const editorTop=rect(editor).top;
+                trigger.click();
+                if (!reduced) {
+                    await new Promise(resolve=>setTimeout(resolve,85));
+                    equal(rect(icon).left<closedIcon-1,true);
+                    equal(rect(inactive).width>0,true);
+                    equal(rect(chevron).left<closedChevron-1,true);
+                    for (const node of [icon,inactive.querySelector('svg'),actions,bold,chevron,frame]) equal(opacity(node),1);
+                    equal(hitRect(),target);
+                }
+                await settle();
+                const openIcon=rect(icon).left,openChevron=rect(chevron).left;
+                equal(menu.hidden,false);
+                equal(actions.inert,false);
+                equal(rect(trigger).width<closedWidth,true);
+                near(rect(frame).width/rect(frame).height,406/128);
+                near(rect(sw).right,rect(trigger).left);
+                near((rect(chevron).left+rect(chevron).right)/2,(rect(trigger).left+rect(trigger).right)/2);
+                near((rect(chevron).top+rect(chevron).bottom)/2,(rect(trigger).top+rect(trigger).bottom)/2);
+                equal(hitRect(),target);
+                near(rect(editor).top,editorTop);
+                if (narrow) {
+                    near(rect(formatting).top,rect(sw).bottom);
+                    near(rect(toolbar).height,2*rect(trigger).height);
+                } else {
+                    near(rect(bold).right,rect(sw).left);
+                    near(rect(toolbar).height,rect(trigger).height);
+                }
+                trigger.click();
+                if (!reduced) {
+                    await new Promise(resolve=>setTimeout(resolve,85));
+                    equal(rect(icon).left>openIcon+1,true);
+                    equal(rect(chevron).left>openChevron+1,true);
+                    equal(actions.inert,true);
+                    for (const node of [icon,inactive.querySelector('svg'),actions,bold,chevron,frame]) equal(opacity(node),1);
+                    equal(hitRect(),target);
+                }
+                await settle();
+                near(rect(icon).left,closedIcon);
+                near(rect(chevron).left,closedChevron);
+                near(rect(inactive).width,0);
+                near(rect(trigger).width,closedWidth);
+                near(rect(toolbar).width,rect(trigger).width);
+                near(rect(toolbar).height,rect(trigger).height);
+                equal(hitRect(),target);
+            }
+        }
+    });
+
+    test('holding Shift slows toolbar and mode highlight animations without changing their endpoints', async context => {
+        const f=prototype('Toolbar');
+        context.mount(f.field); await f.mount();
+        const menu=f.root.querySelector('[data-markdown-menu]');
+        const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        const toolbar=f.root.querySelector('[data-markdown-toolbar]');
+        const highlight=f.field.modeSwitch.querySelector('[data-markdown-mode-highlight]');
+        const shiftClick=node=>node.dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));
+        const finish=()=>toolbar.getAnimations({subtree:true}).forEach(animation=>animation.finish());
+        const duration=()=>getComputedStyle(highlight).transitionDuration;
+        const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+        shiftClick(trigger);
+        equal(menu.hidden,false);
+        equal(duration(),reduced?'0s':'2s');
+        finish();
+        shiftClick(f.field.modeSwitch.querySelector('button[value=markdown]'));
+        equal(f.field.mode,'markdown');
+        equal(menu.hidden,false);
+        equal(duration(),reduced?'0s':'2s');
+        finish();
+        shiftClick(trigger);
+        equal(menu.hidden,true);
+        equal(duration(),reduced?'0s':'2s');
+        finish();
+        trigger.click();
+        equal(menu.hidden,false);
+        equal(duration(),reduced?'0s':'0.2s');
+    });
+
+    test('browser preferences remember the last mode and toolbar state without changing document content', async context => {
+        const key='markdown-editor.test.preferences.v1';
+        const previous=localStorage.getItem(key);
+        localStorage.removeItem(key);
+        const create=async source=>{
+            const f=prototype(source);
+            delete f.field.preferenceStorage;
+            f.field.setAttribute('preference-key',key);
+            context.mount(f.field);
+            await f.mount();
+            return f;
+        };
+        const state=f=>!f.root.querySelector('[data-markdown-menu]').hidden;
+        const trigger=f=>f.root.querySelector('[data-markdown-action=menu]');
+        const choose=(f,mode)=>f.field.modeSwitch.querySelector('button[value='+mode+']').click();
+        const flush=()=>new Promise(resolve=>setTimeout(resolve,0));
+        try {
+            const first=await create('**First**');
+            equal(state(first),false);
+            equal(first.field.mode,'rich');
+            equal(localStorage.getItem(key),null);
+            trigger(first).click();
+            choose(first,'markdown');
+            await flush();
+            equal(JSON.parse(localStorage.getItem(key)).mode,'markdown');
+            equal(JSON.parse(localStorage.getItem(key)).toolbarOpen,true);
+            const second=await create('**Second**');
+            equal(state(second),true);
+            equal(second.field.mode,'markdown');
+            equal(second.field.sourceEditor.value,'**Second**');
+            equal(second.field.value,'**Second**');
+            equal(document.activeElement!==second.field.sourceEditor,true);
+            equal(trigger(second).getAttribute('aria-expanded'),'true');
+            equal(second.root.querySelector('[data-markdown-actions]').inert,false);
+            trigger(second).click(); await flush();
+            equal(JSON.parse(localStorage.getItem(key)).toolbarOpen,false);
+            equal(JSON.parse(localStorage.getItem(key)).mode,'markdown');
+            // A mode change by another existing editor must not overwrite
+            // the newer toolbar preference with that editor's old state.
+            choose(first,'rich'); await flush();
+            equal(JSON.parse(localStorage.getItem(key)).toolbarOpen,false);
+            equal(JSON.parse(localStorage.getItem(key)).mode,'rich');
+            const third=await create('**Third**');
+            equal(state(third),false);
+            equal(third.field.mode,'rich');
+            equal(third.field.editor.querySelector('strong').textContent,'Third');
+            localStorage.setItem(key,'{invalid');
+            const malformed=await create('Still editable');
+            equal(malformed.field.mode,'rich');
+            equal(state(malformed),false);
+        } finally {
+            if(previous===null)localStorage.removeItem(key);
+            else localStorage.setItem(key,previous);
+        }
+    });
+
+    test('a host can supply its own preference storage or operate without storage', async context => {
+        const values=new Map();
+        const adapter={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
+        const first=prototype('First');
+        first.field.preferenceStorage=adapter;
+        context.mount(first.field); await first.mount();
+        first.root.querySelector('[data-markdown-action=menu]').click();
+        first.field.modeSwitch.querySelector('button[value=markdown]').click();
+        await new Promise(resolve=>setTimeout(resolve,0));
+        const second=prototype('Second');
+        second.field.preferenceStorage=adapter;
+        context.mount(second.field); await second.mount();
+        equal(second.field.mode,'markdown');
+        equal(second.root.querySelector('[data-markdown-menu]').hidden,false);
+        const broken=prototype('Third');
+        broken.field.preferenceStorage={getItem(){throw new Error('blocked')},setItem(){throw new Error('blocked')}};
+        context.mount(broken.field); await broken.mount();
+        equal(broken.field.mode,'rich');
+        broken.root.querySelector('[data-markdown-action=menu]').click();
+        broken.field.modeSwitch.querySelector('button[value=markdown]').click();
+        await new Promise(resolve=>setTimeout(resolve,0));
+        equal(broken.field.mode,'markdown');
+        equal(broken.field.value,'Third');
+    });
+
+    test('Markdown mode keeps the rightmost switch and Bold, moves M-arrow into the collapsed toggle, and edits only source', async context => {
+        const f=prototype('Alpha Beta');
+        context.mount(f.field); await f.mount();
+        const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        const menu=f.root.querySelector('[data-markdown-menu]');
+        const bold=menu.querySelector('[data-markdown-action=bold]');
+        const settle=async()=>{
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
+        };
+        trigger.click(); await settle();
+        f.field.modeSwitch.querySelector('button[value=markdown]').click();
+        await settle();
+        equal(f.field.mode,'markdown');
+        equal(menu.hidden,false);
+        equal(f.field.modeSwitch.value,'markdown');
+        const textarea=f.field.sourceEditor;
+        textarea.focus();
+        textarea.setSelectionRange(6,10);
+        equal(getComputedStyle(bold).display!=='none',true);
+        equal(f.field.modeSwitch.querySelector('button[value=markdown] svg').getBoundingClientRect().width>0,true);
+        equal(bold.getBoundingClientRect().right<=f.field.modeSwitch.getBoundingClientRect().left+1,true);
+        bold.click();
+        equal(f.field.value,'Alpha **Beta**');
+        equal(textarea.selectionStart,8);
+        equal(textarea.selectionEnd,12);
+        equal(f.field.editor.querySelector('strong'),null);
+        equal(menu.hidden,false);
+        equal(bold.getAttribute('aria-pressed'),'true');
+        bold.click();
+        equal(f.field.value,'Alpha Beta');
+        equal(menu.hidden,false);
+        textarea.setSelectionRange(6,10);
+        textarea.dispatchEvent(new KeyboardEvent('keydown',{key:'b',metaKey:true,bubbles:true,cancelable:true}));
+        equal(f.field.value,'Alpha **Beta**');
+        textarea.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        equal(menu.hidden,true);
+        trigger.click();
+        f.field.mode='rich';
+        equal(menu.hidden,false);
+        equal(f.field.editor.querySelector('strong')?.textContent,'Beta');
+        equal(f.field.modeSwitch.value,'rich');
+        equal(f.field.value,'Alpha **Beta**');
+    });
+
+    test('toolbar opening and closing never moves rich text or changes source padding', async context => {
+        const source = 'A long line of text that continues beneath the formatting controls. '.repeat(12).trim();
+        const f=await fixture(context,source);
+        const field=f.root.closest('packdown-editor');
+        const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        const range=document.createRange();
+        range.selectNodeContents(f.editor.querySelector('p'));
+        const lineRects=()=>JSON.stringify([...range.getClientRects()].map(rect=>[rect.x,rect.y,rect.width,rect.height]));
+        const settle=async()=>{
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
+        };
+        for (const width of ['600px','400px']) {
+            field.style.width=width;
+            await settle();
+            const corner=trigger.getBoundingClientRect();
+            const editorRect=f.editor.getBoundingClientRect();
+            equal(editorRect.top<=corner.top && editorRect.right>=corner.right,true);
+            const before=lineRects();
+            trigger.click();
+            await settle();
+            equal(lineRects(),before);
+            trigger.click();
+            await settle();
+            equal(lineRects(),before);
+        }
+        equal(f.output.value,source);
+        field.mode='markdown';
+        const textarea=field.sourceEditor;
+        const padding=getComputedStyle(textarea).padding;
+        trigger.click();
+        await settle();
+        equal(getComputedStyle(textarea).padding,padding);
+        trigger.click();
+        await settle();
+        equal(getComputedStyle(textarea).padding,padding);
+    });
+
+    test('different callers can independently style their content area', async context => {
+        const f = await fixture(context,'First','show-description');
+        const other=prototype('Second','default'); f.root.closest("packdown-editor").after(other.field);
+        try {
+            await other.mount();
+            const alternative=other.root.querySelector('[data-markdown-editor]');
+            equal(f.editor.dataset.renderTheme,'show-description');
+            equal(getComputedStyle(f.editor.closest('packdown-editor')).backgroundColor,'rgb(255, 249, 233)');
+            equal(getComputedStyle(f.editor).backgroundColor,'rgba(0, 0, 0, 0)');
+            equal(getComputedStyle(f.editor).padding,getComputedStyle(alternative).padding);
+            equal(getComputedStyle(f.editor.querySelector('p')).marginBottom,
+                getComputedStyle(f.editor).fontSize);
+            equal(alternative.dataset.renderTheme,'default');
+            equal(getComputedStyle(f.editor).color === getComputedStyle(alternative).color,false);
+            equal(f.output.value,'First');
+        } finally {other.field.remove();}
+    });
+
+    test('a host can supply its own synchronous mount callback', async context => {
+        const f = prototype('**Hosted**');
+        const calls = [];
+        f.field.mountEditor = (root, options) => {
+            calls.push(options.source);
+            globalThis.packdownMount(root, options);
+        };
+        context.mount(f.field);
+        await f.mount();
+        equal(f.field.editor.querySelector('strong').textContent, 'Hosted');
+        f.field.value = 'Updated';
+        equal(f.field.editor.textContent, 'Updated');
+        equal(calls.join('|'), '**Hosted**|Updated');
+    });
+
+    test('a failed WASM mount leaves an editable named source textarea', async context => {
+        const f = prototype('**Original**');
+        f.field.mountEditor = () => { throw new Error('Unavailable'); };
+        context.mount(f.field);
+        await f.field.ready;
+        equal(Boolean(f.field.active), false);
+        equal(f.field.root.hidden, true);
+        equal(f.field.fallback.hidden, false);
+        equal(f.field.fallback.name, 'markdown');
+        equal(f.field.fallback.disabled, false);
+        equal(f.field.value, '**Original**');
+    });
+
+}

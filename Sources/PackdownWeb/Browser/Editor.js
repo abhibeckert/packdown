@@ -1,0 +1,735 @@
+/** Packdown browser editor. */
+import "./Switch.js";
+let runtime;
+const DEFAULT_PREFERENCE_KEY = 'markdown-editor.preferences.v1';
+
+// The Markdown glyphs are from Dustin Curtis's public-domain Markdown Mark
+// (https://github.com/dcurtis/markdown-mark/blob/master/svg/markdown-mark.svg).
+// Retain the original glyph coordinates and margins within each 208×128
+// segment; the combined SVG frame supplies the original enclosure.
+// Aa retains the natural Gill Sans Bold contours and spacing. Position
+// the intact artwork by its ink bounds, rather than stretching its letters.
+function modeIcon(mode) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 208 128');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('focusable','false');
+    const path = document.createElementNS(ns,'path');
+    path.setAttribute('fill','currentColor');
+    path.setAttribute('fill-rule','evenodd');
+    path.setAttribute('d',mode === 'rich'
+        ? 'M89.73 67.13L69 67.13 63.53 53.52H34.37L28.8 67.13H8.07L37.76 0H60.14Z M58.88 41.85L49.05 17.34 39.12 41.85Z M146.93 64.66Q143.1 66.16 139.86 67.08Q136.61 68 132.06 68Q127.75 68 126.05 66.47Q124.36 64.95 123.63 62.77Q120.82 65.05 117.38 66.52Q113.95 68 108.38 68Q103 68 99.68 66.14Q96.36 64.27 95.03 61.44Q93.7 58.6 93.7 55.6Q93.7 51.05 96 48.07Q98.3 45.09 102.18 43.2Q106.05 41.31 112.44 39.28Q116.08 38.12 117.94 37.51Q119.81 36.91 120.73 36.57Q121.65 36.23 122.66 35.7Q122.66 32.11 121.21 30.08Q119.76 28.04 114.91 28.04Q109.2 28.04 104.31 30.56Q99.42 33.08 95.35 37.05V23.68Q98.59 21.36 102.37 19.88Q106.15 18.4 110.26 17.68Q114.38 16.95 118.6 16.95Q129.3 16.95 134.7 21.09Q140.1 25.23 140.1 32.5V51.53Q140.1 54.25 140.61 55.58Q141.12 56.91 142.47 56.91Q144.12 56.91 146.93 55.5Z M122.66 55.21V43.54Q116.46 46.06 113.61 48.07Q110.75 50.08 110.75 53.52Q110.75 55.99 112.18 57.3Q113.61 58.6 115.5 58.6Q117.29 58.6 119.06 57.61Q120.82 56.62 122.66 55.21Z'
+        : 'M0 68V0H20L40 25 60 0H80V68H60V29L40 54 20 29V68Z M125 68 95 35H115V0H135V35H155Z');
+    // Center the intact Aa in the 208-unit segment (ink midpoint 77.5).
+    // Keep the original Markdown Mark's prescribed 30-unit margin.
+    path.setAttribute('transform',mode === 'rich' ? 'translate(26.5 30)' : 'translate(30 30)');
+    svg.append(path);
+    return svg;
+}
+
+// The Bold action is outlined from Gill Sans Bold at the same 68-unit
+// cap height as the Aa and Markdown artwork. No runtime font is required.
+function boldIcon() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns,'svg');
+    svg.setAttribute('data-markdown-bold-icon','');
+    svg.setAttribute('viewBox','0 0 62.11 68');
+    svg.setAttribute('aria-hidden','true');
+    svg.setAttribute('focusable','false');
+    const path = document.createElementNS(ns,'path');
+    path.setAttribute('fill','currentColor');
+    path.setAttribute('fill-rule','evenodd');
+    path.setAttribute('d','M62.11 48.72Q62.11 57.5 56.1 62.75Q50.09 68 39.3 68H0V0H32.87Q39.25 0 43.98 1.23Q48.72 2.45 51.61 4.59Q54.51 6.72 55.93 9.62Q57.35 12.51 57.35 15.95Q57.35 19.67 55.88 22.84Q54.41 26 52.23 28.04Q50.04 30.08 47.84 30.91Q54.8 33.66 58.46 37.85Q62.11 42.05 62.11 48.72Z M38.17 19.58Q38.17 14.67 34.93 13.05Q31.69 11.43 24.83 11.43H20.51V27.72H24.92Q31.94 27.72 35.05 26.1Q38.17 24.48 38.17 19.58Z M41.51 47.88Q41.51 39.15 28.85 39.15H20.51V56.57H28.85Q41.51 56.57 41.51 47.88Z');
+    svg.append(path);
+    return svg;
+}
+
+function modeFrame() {
+    const ns = 'http://www.w3.org/2000/svg';
+    const frame = document.createElement('span');
+    frame.setAttribute('data-markdown-mode-frame','');
+    frame.setAttribute('aria-hidden','true');
+    // Fixed-width caps preserve the original Mark's 15/5-unit outside and
+    // inside curves while the straight sides stretch with the sliding segments.
+    for (const [side, viewBox, d] of [
+        ['left','0 0 15 128','M15 0C6.71573 0 0 6.71573 0 15v98c0 8.28427 6.71573 15 15 15v-10c-2.7614 0-5-2.2386-5-5V15c0-2.7614 2.2386-5 5-5Z'],
+        ['right','0 0 15 128','M0 0c8.28427 0 15 6.71573 15 15v98c0 8.28427-6.71573 15-15 15v-10c2.7614 0 5-2.2386 5-5V15c0-2.7614-2.2386-5-5-5Z']
+    ]) {
+        const svg = document.createElementNS(ns,'svg');
+        svg.setAttribute('data-frame-cap',side);
+        svg.setAttribute('viewBox',viewBox);
+        svg.setAttribute('focusable','false');
+        const path = document.createElementNS(ns,'path');
+        path.setAttribute('fill','currentColor');
+        path.setAttribute('d',d);
+        svg.append(path);
+        frame.append(svg);
+    }
+    return frame;
+}
+
+async function standaloneMount() {
+    runtime ||= Promise.all([
+        import('./index.js'),
+        fetch(new URL('./PackdownDemo.wasm', import.meta.url))
+    ]).then(([module, binary]) => module.init({module: binary}));
+    await runtime;
+    if (typeof globalThis.packdownMount !== 'function') throw new Error('Packdown WASM unavailable.');
+    return globalThis.packdownMount;
+}
+
+export class PackdownEditor extends HTMLElement {
+    static observedAttributes = ['name', 'label', 'value', 'render-theme', 'disabled', 'readonly', 'required'];
+
+    connectedCallback() {
+        if (this.root) {
+            this.observeColorScheme();
+            this.observeMenu();
+            return;
+        }
+        this.initialPreferences = this.readPreferences();
+        this.classList.add('markdown-field');
+        this.root = document.createElement('div');
+        this.root.dataset.component = 'packdown-editor';
+        this.root.setAttribute('aria-busy', 'true');
+        this.root.hidden = true;
+        this.root.innerHTML = `<style>
+            packdown-editor {
+                display:block; position:relative; box-sizing:border-box;
+                width:560px; max-width:100%; min-width:min(12rem,100%); min-height:9em;
+                --markdown-mark-unit:.01025390625rem;
+                border:1px solid var(--markdown-frame-color,light-dark(#767676,#858585));
+                border-radius:var(--markdown-border-radius,2px);
+                resize:both; overflow:auto;
+                color:var(--markdown-field-color,FieldText);
+                background:var(--markdown-active-background,var(--markdown-content-background,Field))
+            }
+            /* The outer editable field owns a single browser-like focus
+               indicator. Hosts may supply their own focus theme. */
+            packdown-editor:focus-within {
+                border-color:var(--markdown-focus-border,var(--markdown-frame-color,light-dark(#767676,#858585)));
+                outline:var(--markdown-focus-outline,1px auto Highlight);
+                outline-offset:var(--markdown-focus-outline-offset,0px);
+                box-shadow:var(--markdown-focus-shadow,none);
+            }
+            packdown-editor textarea[data-markdown-source]:focus,
+            packdown-editor > textarea:focus {
+                outline:none;box-shadow:none;border-color:transparent
+            }
+            packdown-editor [data-component=packdown-editor] {
+                position:relative; height:100%; min-height:9em; container-type:inline-size;
+                display:flex;flex-direction:column
+            }
+            packdown-editor [data-markdown-editor] {
+                box-sizing:border-box; width:100%; flex:1 1 auto; min-height:6em;
+                padding:var(--markdown-content-padding,.75rem);
+                outline:none; overflow:auto; overflow-wrap:anywhere; white-space:pre-wrap;
+                background:transparent;
+                color:var(--markdown-content-color,inherit);
+                font:var(--markdown-content-font,inherit)
+            }
+            packdown-editor [data-markdown-editor] p {margin-block:0 var(--markdown-paragraph-margin,1em)}
+            packdown-editor [data-markdown-toolbar] {
+                --markdown-toolbar-row-height:calc(128 * var(--markdown-mark-unit) + .75rem);
+                --markdown-mark-height:calc(128 * var(--markdown-mark-unit));
+                --markdown-switch-gutter:.375rem;
+                --markdown-collapsed-width:calc(208 * var(--markdown-mark-unit) + 2 * var(--markdown-switch-gutter));
+                --markdown-close-width:1.9rem;
+                --markdown-segment-width:calc(203 * var(--markdown-mark-unit) + var(--markdown-switch-gutter));
+                --markdown-format-width:calc(62.11 * var(--markdown-mark-unit) + 1.6rem);
+                --markdown-slide-duration:200ms;
+                --markdown-slide:var(--markdown-slide-duration) ease;
+                position:absolute;top:0;right:0;z-index:2;
+                display:block;width:max-content;overflow:hidden;
+                min-width:0;max-width:100%;box-sizing:border-box;
+                background:var(--markdown-toolbar-background,ButtonFace);
+                color:var(--markdown-toolbar-color,ButtonText);border-radius:0 3px 0 5px;
+            }
+            packdown-editor [data-markdown-toolbar][data-slow-motion] {--markdown-slide-duration:2000ms}
+            packdown-editor [data-markdown-toolbar] button[data-markdown-action] {
+                display:inline-flex;align-items:center;justify-content:center;gap:.6em;
+                border:0;box-shadow:none;background:transparent;color:inherit;
+                font:inherit;line-height:1.2;min-width:0;margin:0;padding:0 .8rem;
+                box-sizing:border-box;height:var(--markdown-toolbar-row-height);
+                border-radius:3px;cursor:pointer;
+            }
+            packdown-editor [data-markdown-toolbar] button[data-markdown-action]:disabled {
+                opacity:.45;cursor:default
+            }
+            /* The hit target remains attached to the same corner. It
+               narrows to fit Close as the real mode segment slides away. */
+            packdown-editor [data-markdown-toolbar] button[data-markdown-action=menu] {
+                position:absolute;top:0;right:0;z-index:2;
+                justify-content:center;padding:0;overflow:hidden;
+                box-sizing:border-box;height:var(--markdown-toolbar-row-height);
+                width:var(--markdown-close-width);transition:width var(--markdown-slide);
+            }
+            packdown-editor [data-markdown-toolbar] button[data-markdown-action=menu][aria-expanded=false] {
+                width:var(--markdown-collapsed-width)
+            }
+            packdown-editor [data-markdown-chevron] {
+                width:.9em;height:.9em;flex:none;
+                transform:translateX(0);transition:transform var(--markdown-slide);
+            }
+            packdown-editor [aria-expanded=false] > [data-markdown-chevron] {
+                transform:translateX(var(--markdown-collapsed-width))
+            }
+            packdown-editor [data-markdown-menu] {
+                display:block;min-width:0;width:max-content;max-width:100%;
+            }
+            packdown-editor [data-markdown-menu][hidden] {display:block!important}
+            /* Intrinsic-width strip anchored to the right. The close slot,
+               inactive segment and formatting tools grow in place. The
+               icons retain their full size and are revealed through clipping,
+               with no opacity animation or substitute selected icon. */
+            packdown-editor [data-markdown-menu-content] {
+                display:flex;align-items:flex-start;
+                width:max-content;max-width:100%;min-width:0;
+                min-height:var(--markdown-toolbar-row-height);
+                padding-right:var(--markdown-close-width);box-sizing:border-box;
+                transition:padding-right var(--markdown-slide);
+            }
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-menu-content] {padding-right:0}
+            packdown-editor [data-markdown-actions] {
+                flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;
+                min-height:var(--markdown-toolbar-row-height);
+            }
+            packdown-editor [data-markdown-formatting] {
+                display:flex;justify-content:flex-end;flex:none;overflow:hidden;
+                width:var(--markdown-format-width);height:var(--markdown-toolbar-row-height);
+                transition:width var(--markdown-slide),height var(--markdown-slide);
+            }
+            packdown-editor [data-markdown-formatting] > button {flex:none;width:var(--markdown-format-width)}
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:0}
+            packdown-editor [data-markdown-mode] {
+
+                --packdown-switch-text:var(--markdown-toolbar-color,ButtonText);
+
+
+
+                position:relative;display:flex;flex:none;
+                width:max-content;height:var(--markdown-toolbar-row-height);
+                border:0;border-radius:0;overflow:hidden;
+            }
+            /* For the moving highlight, the actual icons
+               always use the outline colour. Identically placed inverted
+               artwork is clipped by one travelling selection, so each icon
+               reverses only where the solid colour reaches it. */
+            packdown-editor [data-markdown-mode] > button,
+            packdown-editor [data-mode-copy] {
+                position:relative;display:flex;align-items:center;justify-content:center;
+                flex:none;overflow:hidden;width:var(--markdown-segment-width);
+                box-sizing:border-box;min-width:0;margin:0;padding:0;line-height:1;border:0;min-height:100%;
+                transition:width var(--markdown-slide);
+            }
+            packdown-editor [data-markdown-mode] > button {
+                background:transparent;color:inherit;box-shadow:none;font:inherit;line-height:1;
+                border-radius:0;cursor:pointer;
+            }
+            packdown-editor [data-markdown-mode] > button + button {border:0}
+            packdown-editor [data-markdown-mode] > button:focus-visible {
+                outline:2px solid currentColor;outline-offset:-3px;
+            }
+            packdown-editor [data-markdown-mode] > button:disabled {opacity:.5;cursor:default}
+            packdown-editor [data-markdown-mode] > button[aria-checked=true] {
+                color:var(--packdown-switch-text);background:transparent;
+            }
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode] > button[aria-checked=false],
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode][value=rich] [data-mode-copy=markdown],
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode][value=markdown] [data-mode-copy=rich] {width:0}
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode] > button[aria-checked=true],
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode][value=rich] [data-mode-copy=rich],
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode][value=markdown] [data-mode-copy=markdown] {width:var(--markdown-collapsed-width)}
+            packdown-editor [data-markdown-mode-highlight] {
+                position:absolute;inset:0;display:flex;pointer-events:none;z-index:1;
+                background:var(--markdown-toolbar-color,ButtonText);color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-background,ButtonFace));
+                --highlight-radius:calc(15 * var(--markdown-mark-unit));
+                clip-path:inset(var(--markdown-switch-gutter) 50% var(--markdown-switch-gutter) var(--markdown-switch-gutter)
+                    round var(--highlight-radius) 0 0 var(--highlight-radius));
+                transition:clip-path var(--markdown-slide-duration) cubic-bezier(.22,.61,.36,1);
+            }
+            packdown-editor [data-markdown-mode][value=markdown] [data-markdown-mode-highlight] {
+                clip-path:inset(var(--markdown-switch-gutter) var(--markdown-switch-gutter) var(--markdown-switch-gutter) 50%
+                    round 0 var(--highlight-radius) var(--highlight-radius) 0);
+            }
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode] [data-markdown-mode-highlight] {
+                /* The highlight retracts into the left outline, then
+                   slides out of that edge when the toolbar expands. */
+                clip-path:inset(var(--markdown-switch-gutter)
+                    calc(100% - var(--markdown-switch-gutter) - 10 * var(--markdown-mark-unit))
+                    var(--markdown-switch-gutter) var(--markdown-switch-gutter)
+                    round var(--highlight-radius));
+            }
+            /* Both half-dividers stay the outline colour as the highlight
+               slides under them. Collapse to zero width with the switch. */
+            packdown-editor [data-markdown-mode] > button::after {
+                content:"";position:absolute;pointer-events:none;z-index:2;
+                top:50%;transform:translateY(-50%);right:0;
+                width:calc(5 * var(--markdown-mark-unit));height:var(--markdown-mark-height);
+                background:var(--markdown-toolbar-color,ButtonText);
+                transition:width var(--markdown-slide);
+            }
+            packdown-editor [data-markdown-mode] > button + button::after {left:0;right:auto}
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode] > button::after {width:0}
+            packdown-editor [data-markdown-mode] .packdown-switch-icon,
+            packdown-editor [data-mode-copy] > svg {
+                position:absolute;top:50%;transform:translateY(-50%);
+                left:var(--markdown-switch-gutter);
+                width:calc(208 * var(--markdown-mark-unit));
+                height:var(--markdown-mark-height);
+            }
+            packdown-editor [data-markdown-mode] > button + button .packdown-switch-icon,
+            packdown-editor [data-mode-copy=markdown] > svg {left:auto;right:var(--markdown-switch-gutter)}
+            packdown-editor [data-markdown-mode-frame] {
+                position:absolute;left:var(--markdown-switch-gutter);right:var(--markdown-switch-gutter);
+                top:50%;transform:translateY(-50%);height:var(--markdown-mark-height);
+                pointer-events:none;z-index:2;color:var(--markdown-toolbar-color,ButtonText);
+            }
+            packdown-editor [data-markdown-mode-frame]::before {
+                content:"";position:absolute;inset:0 calc(15 * var(--markdown-mark-unit) - .5px);
+                background:linear-gradient(to bottom,currentColor 0 calc(10 * var(--markdown-mark-unit)),
+                    transparent calc(10 * var(--markdown-mark-unit)) calc(100% - 10 * var(--markdown-mark-unit)),
+                    currentColor calc(100% - 10 * var(--markdown-mark-unit)) 100%);
+            }
+            packdown-editor [data-markdown-mode-frame] > svg {
+                position:absolute;top:0;height:100%;width:calc(15 * var(--markdown-mark-unit));
+            }
+            packdown-editor [data-frame-cap=left] {left:0}
+            packdown-editor [data-frame-cap=right] {right:0}
+            packdown-editor [data-markdown-floating] {
+                position:fixed;background:var(--markdown-floating-background,ButtonFace);color:var(--markdown-toolbar-color,ButtonText);
+                padding:.3rem;border:1px solid var(--markdown-floating-border,currentColor);border-radius:.5rem;z-index:3
+            }
+            packdown-editor [data-markdown-bold-icon] {
+                display:block;flex:none;pointer-events:none;
+                width:calc(62.11 * var(--markdown-mark-unit));
+                height:calc(68 * var(--markdown-mark-unit));
+            }
+            packdown-editor [data-markdown-floating] button {
+                display:inline-flex;align-items:center;justify-content:center;
+            }
+            @container (max-width: 420px) {
+                packdown-editor [data-markdown-actions] {flex-direction:column-reverse;align-items:flex-end}
+                packdown-editor [data-markdown-formatting] {width:var(--markdown-format-width)}
+                packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:var(--markdown-format-width);height:0}
+                packdown-editor [data-markdown-chevron] {transform:rotate(-90deg)}
+                packdown-editor [aria-expanded=false] > [data-markdown-chevron] {transform:translateX(var(--markdown-collapsed-width)) rotate(-90deg)}
+            }
+            @media (max-width:640px) {
+                packdown-editor [data-markdown-actions] {flex-direction:column-reverse;align-items:flex-end}
+                packdown-editor [data-markdown-formatting] {width:var(--markdown-format-width)}
+                packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:var(--markdown-format-width);height:0}
+                packdown-editor [data-markdown-chevron] {transform:rotate(-90deg)}
+                packdown-editor [aria-expanded=false] > [data-markdown-chevron] {transform:translateX(var(--markdown-collapsed-width)) rotate(-90deg)}
+            }
+            @media (prefers-reduced-motion:reduce) {
+                packdown-editor :is([data-markdown-menu-content],[data-markdown-chevron],[data-markdown-formatting],[data-markdown-action=menu],[data-markdown-mode] > button),
+                packdown-editor [data-markdown-toolbar] button[data-markdown-action=menu],
+                packdown-editor [data-markdown-mode-highlight],
+                packdown-editor [data-mode-copy],
+                packdown-editor [data-markdown-mode] > button::after {transition:none}
+            }
+            packdown-editor textarea[data-markdown-source] {
+                display:block;box-sizing:border-box;width:100%;flex:1 1 auto;min-height:6em;
+                padding:var(--markdown-content-padding,.75rem);
+                border:0;outline:none;resize:none;overflow:auto;white-space:pre-wrap;margin:0;box-shadow:none;
+                background:transparent;
+                color:var(--markdown-content-color,inherit);
+                font:1em/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+            }
+            packdown-editor [data-editor-mode=markdown] [data-markdown-floating] {display:none!important}
+            packdown-editor [hidden]:not([data-markdown-menu]) {display:none!important}
+            packdown-editor [data-markdown-action=bold][aria-pressed=true] {outline:2px solid currentColor}
+            packdown-editor > textarea {
+                display:block;width:100%;height:100%;min-height:9em;box-sizing:border-box;resize:none;
+                border:0;outline:none;margin:0;box-shadow:none;
+                padding:var(--markdown-content-padding,.75rem);
+                background:transparent;
+                color:var(--markdown-content-color,inherit);
+                font:var(--markdown-content-font,inherit)
+            }
+        </style>
+        <div data-markdown-toolbar>
+            <button type="button" data-markdown-action="menu" aria-label="Formatting" aria-expanded="false"><svg data-markdown-chevron aria-hidden="true" viewBox="0 0 16 16" fill="none"><path d="M5.5 3l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <div data-markdown-menu role="toolbar" aria-label="Formatting tools" hidden>
+                <div data-markdown-menu-content>
+                    <div data-markdown-actions inert>
+                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button></div>
+                        <packdown-switch data-markdown-mode label="Editor mode"></packdown-switch>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div data-markdown-editor></div>
+        <textarea data-markdown-source aria-label="Markdown source" spellcheck="false" hidden></textarea>
+        <div data-markdown-floating role="toolbar" aria-label="Selection formatting" hidden><button type="button" data-markdown-action="bold" aria-label="Bold selection" aria-pressed="false"></button></div>
+        <textarea data-markdown-output hidden></textarea>`;
+        this.editor = this.root.querySelector('[data-markdown-editor]');
+        this.sourceEditor = this.root.querySelector('[data-markdown-source]');
+        this.modeSwitch = this.root.querySelector('[data-markdown-mode]');
+        for (const button of this.root.querySelectorAll('[data-markdown-action=bold]')) {
+            button.append(boldIcon());
+        }
+        this.modeSwitch.options = [
+            {value:'rich',label:'Rich Text',icon:modeIcon('rich')},
+            {value:'markdown',label:'Markdown',icon:modeIcon('markdown')}
+        ];
+        const highlight = document.createElement('span');
+        highlight.setAttribute('data-markdown-mode-highlight','');
+        highlight.setAttribute('aria-hidden','true');
+        for (const mode of ['rich','markdown']) {
+            const copy = document.createElement('span');
+            copy.dataset.modeCopy = mode;
+            copy.append(modeIcon(mode));
+            highlight.append(copy);
+        }
+        this.modeSwitch.append(highlight,modeFrame());
+        this.modeSwitch.value = 'rich';
+        this.root.dataset.editorMode = 'rich';
+        this.modeSwitch.addEventListener('input', event => event.stopPropagation());
+        this.modeSwitch.addEventListener('change', event => {
+            event.stopPropagation();
+            this.setMode(this.modeSwitch.value);
+            this.savePreferences({mode:this.modeSwitch.value});
+        });
+        const toolbar = this.root.querySelector('[data-markdown-toolbar]');
+        const menu = toolbar.querySelector('[data-markdown-menu]');
+        menu.hidden = !this.initialPreferences.toolbarOpen;
+        toolbar.querySelector('[data-markdown-action=menu]').setAttribute('aria-expanded',String(!menu.hidden));
+        // Sample Shift when an animation is triggered, just like macOS's
+        // slow-motion transitions. Keep that speed for the whole motion.
+        this.root.addEventListener('click', event => {
+            if (event.target.closest?.('[data-markdown-action=menu], [data-markdown-mode] > button')) {
+                toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
+            }
+            if (this.mode === 'markdown' && event.target.closest?.('[data-markdown-action=bold]')) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                this.toggleSourceBold();
+            }
+        },true);
+        this.root.addEventListener('keydown', event => {
+            if (event.key === 'Escape' || (event.target.closest?.('[data-markdown-mode]') &&
+                ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))) {
+                toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
+            }
+        },true);
+        this.sourceEditor.addEventListener('keydown',event => {
+            if (event.isComposing) return;
+            if (event.key.toLowerCase() === 'b' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                this.toggleSourceBold();
+            }
+        });
+        this.sourceEditor.addEventListener('select',()=>this.syncSourceBold());
+        this.sourceEditor.addEventListener('input', event => {
+            event.stopPropagation();
+            if (this.mode !== 'markdown') return;
+            this.output.value = this.sourceEditor.value;
+            this.syncSourceBold();
+            this.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+        this.sourceEditor.addEventListener('focus', () => { this.sourceFocusValue = this.value; });
+        this.sourceEditor.addEventListener('blur', () => {
+            if (this.sourceFocusValue !== this.value) this.dispatchEvent(new Event('change', {bubbles:true}));
+        });
+        this.output = this.root.querySelector('[data-markdown-output]');
+        this.fallback = document.createElement('textarea');
+        this.fallback.value = this.pendingValue ?? this.getAttribute('value') ?? '';
+        this.fallback.defaultValue = this.fallback.value;
+        this.append(this.fallback, this.root);
+        this.syncAttributes();
+        this.observeColorScheme();
+        this.ready = this.initialize();
+        this.observeMenu();
+    }
+
+    disconnectedCallback() {
+        this.colorSchemeQuery?.removeEventListener('change', this.colorSchemeChanged);
+        this.colorSchemeQuery = null;
+        this.menuObserver?.disconnect();
+        this.menuObserver = null;
+    }
+
+    observeMenu() {
+        if (this.menuObserver) return;
+        const menu = this.root.querySelector('[data-markdown-menu]');
+        const actions = menu.querySelector('[data-markdown-actions]');
+        const trigger = this.root.querySelector('[data-markdown-action=menu]');
+        const sync = () => {
+            actions.inert = menu.hidden;
+            trigger.setAttribute('aria-label', menu.hidden ? 'Show formatting tools' : 'Hide formatting tools');
+        };
+        this.menuObserver = new MutationObserver(() => {
+            sync();
+            this.savePreferences({toolbarOpen:!menu.hidden});
+        });
+        this.menuObserver.observe(menu, {attributes:true,attributeFilter:['hidden']});
+        sync();
+    }
+
+    /** Optional synchronous Storage-compatible adapter. Defaults to this
+     *  browser's localStorage; null disables persistence. Hosts may use their
+     *  own getItem/setItem implementation and preference-key namespace.
+     *  Read and write only presentation preferences, never document content.
+     */
+    get preferenceKey() { return this.getAttribute('preference-key') ?? DEFAULT_PREFERENCE_KEY; }
+
+    getPreferenceStorage() {
+        return this.preferenceStorage === undefined ? globalThis.localStorage : this.preferenceStorage;
+    }
+
+    readPreferences() {
+        try {
+            if (!this.preferenceKey) return {};
+            const saved = JSON.parse(this.getPreferenceStorage()?.getItem(this.preferenceKey) ?? 'null');
+            const preferences = {};
+            if (saved?.mode === 'rich' || saved?.mode === 'markdown') preferences.mode = saved.mode;
+            if (typeof saved?.toolbarOpen === 'boolean') preferences.toolbarOpen = saved.toolbarOpen;
+            return preferences;
+        } catch {
+            // Blocked storage, malformed JSON or unavailable adapter is not
+            // an editor failure. Start in rich text with a closed toolbar.
+            return {};
+        }
+    }
+
+    savePreferences(change) {
+        try {
+            if (!this.preferenceKey) return;
+            // Merge each explicit change with the latest stored preferences:
+            // another editor may have changed the other setting meanwhile.
+            const storage = this.getPreferenceStorage();
+            if (storage) storage.setItem(this.preferenceKey, JSON.stringify({...this.readPreferences(),...change}));
+        } catch {
+            // Editing and formatting work without persistent storage.
+        }
+    }
+
+    /** Provide independent presentation settings for light and dark mode.
+     *  The caller can also continue to use ordinary CSS theme variables.
+     */
+    set contentThemes(themes) {
+        this.themes = themes ?? {};
+        this.applyContentTheme();
+    }
+
+    get contentThemes() { return this.themes ?? {}; }
+
+    observeColorScheme() {
+        if (!this.colorSchemeQuery) {
+            this.colorSchemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+            this.colorSchemeChanged ??= () => this.applyContentTheme();
+            this.colorSchemeQuery.addEventListener('change', this.colorSchemeChanged);
+        }
+        this.applyContentTheme();
+    }
+
+    applyContentTheme() {
+        if (!this.editor || !this.fallback) return;
+        const scheme = this.colorSchemeQuery?.matches ? 'dark' : 'light';
+        const themes = this.contentThemes;
+        const theme = {...themes.light, ...(scheme === 'dark' ? themes.dark : {})};
+        // Paint the content background once across the entire field, including
+        // the space alongside the attached toolbar. Its own surface/colour
+        // still come from the host's control theme.
+        if (typeof theme.background === 'string' && CSS.supports('background', theme.background)) {
+            this.style.setProperty('--markdown-active-background', theme.background);
+        } else {
+            this.style.removeProperty('--markdown-active-background');
+        }
+        // Only presentation properties are accepted; never embed styles in source.
+        for (const content of [this.editor, this.fallback, this.sourceEditor]) {
+            content.dataset.contentColorScheme = scheme;
+            for (const [key, css, validate] of [
+                ['color', '--markdown-content-color', 'color'],
+                ['font', '--markdown-content-font', 'font'],
+                ['padding', '--markdown-content-padding', 'padding'],
+                ['paragraphMargin', '--markdown-paragraph-margin', 'margin-bottom'],
+            ]) {
+                const value = theme[key];
+                if (typeof value === 'string' && CSS.supports(validate, value)) content.style.setProperty(css, value);
+                else content.style.removeProperty(css);
+            }
+            content.style.colorScheme = themes.light || themes.dark ? scheme : '';
+        }
+    }
+
+    get value() { return this.active ? this.output.value : this.fallback?.value ?? this.pendingValue ?? this.getAttribute('value') ?? ''; }
+    set value(value) {
+        const source = String(value ?? '');
+        this.pendingValue = source;
+        if (this.fallback) this.fallback.value = source;
+        if (this.active) {
+            if (this.mode === 'markdown') {
+                this.output.value = source;
+                this.sourceEditor.value = source;
+            } else {
+                this.mountEditor(this.root, {source, theme: this.getAttribute('render-theme') || ''});
+            }
+        }
+    }
+
+    get mode() { return this.root?.dataset.editorMode ?? this.pendingMode ?? 'rich'; }
+    set mode(value) { this.setMode(value); }
+
+    closeToolbar() {
+        this.root.querySelector('[data-markdown-menu]').hidden = true;
+        this.root.querySelector('[data-markdown-action=menu]').setAttribute('aria-expanded','false');
+        this.root.querySelector('[data-markdown-floating]').hidden = true;
+    }
+
+    sourceBoldEdit() {
+        const source = this.sourceEditor;
+        const {value,selectionStart:start,selectionEnd:end} = source;
+        const selected = value.slice(start,end);
+        for (const marker of ['**','__']) {
+            if (selected.length >= 4 && selected.startsWith(marker) && selected.endsWith(marker)) {
+                const text = selected.slice(2,-2);
+                return {start,end,text,selectionStart:start,selectionEnd:start+text.length,active:true};
+            }
+            if (start >= 2 && value.slice(start-2,start) === marker && value.slice(end,end+2) === marker) {
+                return {start:start-2,end:end+2,text:selected,selectionStart:start-2,selectionEnd:end-2,active:true};
+            }
+        }
+        return {start,end,text:'**'+selected+'**',selectionStart:start+2,selectionEnd:end+2,active:false};
+    }
+
+    syncSourceBold() {
+        if (this.mode !== 'markdown') return;
+        this.root.querySelector('[data-markdown-menu] [data-markdown-action=bold]')
+            .setAttribute('aria-pressed',String(this.sourceBoldEdit().active));
+    }
+
+    toggleSourceBold() {
+        const source = this.sourceEditor;
+        if (source.disabled || source.readOnly) return;
+        const edit = this.sourceBoldEdit();
+        source.focus();
+        source.setSelectionRange(edit.start,edit.end);
+        // Native editing command preserves undo when available. Keep a
+        // plain text fallback for browsers that do not support the command.
+        const before = source.value;
+        document.execCommand('insertText',false,edit.text);
+        if (source.value === before) source.setRangeText(edit.text,edit.start,edit.end,'end');
+        source.setSelectionRange(edit.selectionStart,edit.selectionEnd);
+        if (this.output.value !== source.value) source.dispatchEvent(new Event('input',{bubbles:true}));
+        this.syncSourceBold();
+    }
+
+    setMode(mode, focus = true) {
+        if (mode !== 'rich' && mode !== 'markdown') throw new RangeError('Invalid Markdown editor mode.');
+        if (!this.active) { this.pendingMode = mode; return; }
+        if (mode === this.mode) return;
+        this.modeSwitch.value = mode;
+        this.root.querySelector('[data-markdown-floating]').hidden = true;
+        if (mode === 'markdown') {
+            const selection = window.getSelection();
+            this.richSelection = selection?.rangeCount &&
+                this.editor.contains(selection.anchorNode) && this.editor.contains(selection.focusNode)
+                ? selection.getRangeAt(0).cloneRange() : null;
+            this.sourceAtOpen = this.value;
+            this.sourceEditor.value = this.sourceAtOpen;
+            this.root.dataset.editorMode = 'markdown';
+            this.editor.hidden = true;
+            this.sourceEditor.hidden = false;
+            this.syncAttributes();
+            if (focus) this.sourceEditor.focus();
+            this.syncSourceBold();
+        } else {
+            const changed = this.sourceEditor.value !== this.sourceAtOpen;
+            this.root.dataset.editorMode = 'rich';
+            this.editor.hidden = false;
+            this.sourceEditor.hidden = true;
+            if (changed) {
+                // The textarea already exported the value. Force the Swift
+                // parser to refresh its DOM from the new source.
+                this.mountEditor(this.root, {source:this.sourceEditor.value, theme:this.getAttribute('render-theme') || '', force:true});
+                this.richSelection = null;
+            }
+            this.syncAttributes();
+            if (focus) {
+                this.editor.focus();
+                const selection = window.getSelection();
+                if (this.richSelection && this.editor.contains(this.richSelection.commonAncestorContainer)) {
+                    selection.removeAllRanges();
+                    selection.addRange(this.richSelection);
+                } else {
+                    const range = document.createRange();
+                    range.selectNodeContents(this.editor);
+                    range.collapse(false);
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                }
+            }
+            this.richSelection = null;
+        }
+        this.syncAttributes();
+    }
+
+    attributeChangedCallback(name, oldValue, value) {
+        if (!this.root) return;
+        if (name === 'value' && oldValue !== value) this.value = value;
+        this.syncAttributes();
+    }
+
+    syncAttributes() {
+        const label = this.getAttribute('label') ?? 'Markdown';
+        const name = this.getAttribute('name') ?? '';
+        const disabled = this.hasAttribute('disabled');
+        const readonly = this.hasAttribute('readonly');
+        this.fallback.setAttribute('aria-label', label);
+        this.fallback.name = this.active ? '' : name;
+        this.fallback.disabled = disabled || Boolean(this.active);
+        this.fallback.readOnly = readonly;
+        this.fallback.required = this.hasAttribute('required');
+        this.output.name = this.active ? name : '';
+        this.output.disabled = disabled || !this.active;
+        this.output.required = this.hasAttribute('required');
+        this.editor.setAttribute('aria-label', label);
+        this.editor.dataset.renderTheme = this.getAttribute('render-theme') || '';
+        this.editor.contentEditable = String(!disabled && !readonly && Boolean(this.active) && this.mode === 'rich');
+        this.sourceEditor.disabled = disabled;
+        this.sourceEditor.readOnly = readonly;
+        this.modeSwitch.disabled = disabled;
+        for (const button of this.root.querySelectorAll('button[data-markdown-action]')) {
+            button.disabled = disabled || readonly;
+        }
+    }
+
+    async initialize() {
+        try {
+            // An embedding application can supply its own synchronous Swift/WASM
+            // mount callback before connecting the element, avoiding a second binary.
+            this.mountEditor ??= await standaloneMount();
+            this.mountEditor(this.root, {source:this.fallback.value, theme:this.getAttribute('render-theme') || ''});
+            if (this.root.dataset.markdownState !== 'ready') throw new Error('Packdown WASM unavailable.');
+            this.active = true;
+            // Restore before making the editor visible, without autofocus,
+            // animation, content changes or writing the initial defaults.
+            if ((this.pendingMode ?? this.initialPreferences.mode) === 'markdown') this.setMode('markdown', false);
+            this.fallback.hidden = true;
+            this.root.hidden = false;
+            this.syncAttributes();
+            this.root.addEventListener('input', event => {
+                // Only dispatch one component input event per exported edit.
+                if (event.target !== this.output) event.stopPropagation();
+            });
+            this.output.addEventListener('input', () => {
+                this.dispatchEvent(new Event('input', {bubbles:true}));
+            });
+            this.editor.addEventListener('focus', () => { this.focusValue = this.value; });
+            this.editor.addEventListener('blur', () => {
+                if (this.focusValue !== this.value) this.dispatchEvent(new Event('change', {bubbles:true}));
+            });
+        } catch (error) {
+            this.loadError = error;
+            // The original source remains a named editable textarea on failure.
+            this.root.hidden = true;
+            this.fallback.hidden = false;
+        }
+    }
+}
+
+customElements.define('packdown-editor', PackdownEditor);

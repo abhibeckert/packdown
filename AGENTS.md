@@ -12,10 +12,13 @@ Say no to what does not earn its place. Remove unnecessary complexity without sa
 
 ## Architecture
 
-- Use SwiftPM with pinned, reviewed dependencies. Keep PackdownCore portable and independent of UI, networking and storage.
-- PackdownWeb and PackdownUI depend on the core, never on each other. Verify native and WASI compatibility.
+- Use one root SwiftPM manifest, with independently selectable library products, conventional `Sources/` and `Tests/`, and pinned, reviewed dependencies. Keep PackdownCore portable and independent of UI, networking and storage.
+- PackdownWeb and PackdownUI depend on the core, never on each other. Verify native and WASI compatibility. Embedded Swift is demo-only; production builds use standard Swift.
 - Provide host-specific integrations through APIs and adapters, not application-specific library code.
 - PackdownJS is a dependency-free renderer, not an editor. Use shared fixtures to enforce exact HTML parity with the core.
+- Use PascalCase directory names and lowercase ordinary filenames. Retain conventional Swift and repository filenames.
+- Put build scripts in `Tools/`, one per buildable component. Portable scripts must work on macOS and Linux; only the native Mac app requires macOS. Keep generated output out of Git.
+- Generate a self-contained root-level `demo.html`; keep separate build assets in `.build/` for browser testing. Keep the native document app in `PackdownMac/`, outside the portable build graph.
 
 ## Correctness and security
 

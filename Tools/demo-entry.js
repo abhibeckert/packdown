@@ -1,0 +1,26 @@
+import {init} from './index.js';
+import './Editor.js';
+import wasm from './PackdownDemo.wasm';
+import {renderMarkdown} from '../../packdown-js/packdown.mjs';
+
+(async () => {
+    const editor = document.createElement('packdown-editor');
+    editor.id = 'editor';
+    editor.setAttribute('label','Markdown');
+    editor.value = 'A little **Markdown**.\n\nOne line.  \nAnother line.';
+    try {
+        await init({module:wasm});
+        editor.mountEditor = globalThis.packdownMount;
+    } catch {
+        editor.mountEditor = () => { throw new Error('Editor unavailable'); };
+    }
+    document.querySelector('#playground').append(editor);
+    await editor.ready;
+    const renderer = document.querySelector('#renderer');
+    const update = () => {
+        renderer.innerHTML = renderMarkdown(editor.value);
+    };
+    update();
+    editor.addEventListener('input', update);
+    if (!editor.active) document.querySelector('#status').textContent = 'Rich-text editing is unavailable. Markdown source and preview still work.';
+})();
