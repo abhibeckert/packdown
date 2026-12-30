@@ -216,22 +216,32 @@ import PackdownCore
         return .undefined
     }
 
-    private static func updateFloating(_ root: JSObject) {
-        guard root.dataset.editorMode.string != "markdown", let editor = element(root, "[data-markdown-editor]"),
-              let floating = element(root, "[data-markdown-floating]"),
-              let selection = JSObject.global.getSelection?().object,
-              selection.isCollapsed.boolean == false,
-              let anchor = selection.anchorNode.object, let focus = selection.focusNode.object,
-              editor.contains?(anchor).boolean == true, editor.contains?(focus).boolean == true,
-              let range = selection.getRangeAt?(0).object,
-              let rect = range.getBoundingClientRect?().object else {
-            hideFloating(root); return
-        }
-        let bold = document.queryCommandState?("bold").boolean == true
+    private static func setBoldPressed(_ root: JSObject, _ bold: Bool) {
         if let buttons = root.querySelectorAll?("[data-markdown-action=bold]").object {
             for i in 0..<Int(buttons.length.number ?? 0) {
                 _ = buttons[i].object?.setAttribute?("aria-pressed", bold ? "true" : "false")
             }
+        }
+    }
+
+    private static func updateFloating(_ root: JSObject) {
+        guard root.dataset.editorMode.string != "markdown" else {
+            hideFloating(root); return
+        }
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              let anchor = selection.anchorNode.object, let focus = selection.focusNode.object,
+              editor.contains?(anchor).boolean == true, editor.contains?(focus).boolean == true else {
+            setBoldPressed(root, false)
+            hideFloating(root); return
+        }
+        // The persistent toolbar reflects the caret as well as a selection.
+        setBoldPressed(root, document.queryCommandState?("bold").boolean == true)
+        guard selection.isCollapsed.boolean == false,
+              let floating = element(root, "[data-markdown-floating]"),
+              let range = selection.getRangeAt?(0).object,
+              let rect = range.getBoundingClientRect?().object else {
+            hideFloating(root); return
         }
         floating.hidden = .boolean(false)
         let width = floating.offsetWidth.number ?? 45

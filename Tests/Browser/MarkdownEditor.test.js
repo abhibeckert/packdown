@@ -103,6 +103,51 @@ export function registerTests(test) {
         trigger.click(); equal(menu.hidden,false);
         trigger.click(); equal(menu.hidden,true);
     });
+    test('bold selection and caret use a stationary inverted button with a quick fade', async context => {
+        const f=prototype('Plain **bold** text');
+        context.mount(f.field); await f.mount();
+        const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        trigger.click();
+        const bold=f.root.querySelector('[data-markdown-menu] [data-markdown-action=bold]');
+        const icon=bold.querySelector('svg');
+        const floating=f.root.querySelector('[data-markdown-floating] button');
+        const toolbar=f.root.querySelector('[data-markdown-toolbar]');
+        const pressed=()=>bold.getAttribute('aria-pressed');
+        const box=()=>JSON.stringify(bold.getBoundingClientRect().toJSON());
+        const changeSelection=(node,start,end=start)=>{
+            select(node,start,end);
+            document.dispatchEvent(new Event('selectionchange'));
+        };
+        const settle=async()=>{
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
+        };
+        await settle();
+        f.field.editor.focus();
+        const plain=f.field.editor.querySelector('p').firstChild;
+        const strong=f.field.editor.querySelector('strong').firstChild;
+        changeSelection(plain,1); await settle();
+        equal(pressed(),'false');
+        equal(getComputedStyle(bold,'::before').opacity,'0');
+        const before=box();
+        const expectedDuration=matchMedia('(prefers-reduced-motion: reduce)').matches?'0s':'0.12s';
+        equal(getComputedStyle(bold,'::before').transitionDuration,expectedDuration);
+        changeSelection(strong,0,4); await settle();
+        equal(pressed(),'true');
+        equal(floating.getAttribute('aria-pressed'),'true');
+        equal(getComputedStyle(bold,'::before').opacity,'1');
+        equal(getComputedStyle(icon).color,getComputedStyle(toolbar).backgroundColor);
+        equal(box(),before);
+        changeSelection(strong,2); await settle();
+        equal(pressed(),'true');
+        changeSelection(plain,1); await settle();
+        equal(pressed(),'false');
+        equal(getComputedStyle(bold,'::before').opacity,'0');
+        equal(getComputedStyle(icon).color,getComputedStyle(toolbar).color);
+        equal(box(),before);
+        equal(f.field.value,'Plain **bold** text');
+    });
+
     test('typing paired bold markers applies formatting, and the floating toolbar can remove it', async context => {
         const f = await fixture(context,'Before ');
         f.editor.focus(); select(f.editor.querySelector('p').firstChild,7);
@@ -276,7 +321,8 @@ export function registerTests(test) {
             doc.documentElement.style.colorScheme=scheme;
             equal(css(field).backgroundColor,css(native).backgroundColor);
             equal(css(field).color,css(native).color);
-            equal(css(toolbar).backgroundColor,css(field).borderTopColor);
+            equal(css(toolbar).backgroundColor,scheme==='light'?css(nativeButton).backgroundColor:css(field).borderTopColor);
+            equal(css(field.root.querySelector('[data-markdown-mode-highlight]')).color,css(toolbar).backgroundColor);
             equal(css(toolbar).borderTopRightRadius,'1px');
             equal(css(toolbar).color,css(nativeButton).color);
             equal(css(field).borderTopWidth,'1px');

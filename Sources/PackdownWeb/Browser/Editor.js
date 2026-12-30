@@ -133,7 +133,7 @@ export class PackdownEditor extends HTMLElement {
                 position:absolute;top:0;right:0;z-index:2;
                 display:block;width:max-content;overflow:hidden;
                 min-width:0;max-width:100%;box-sizing:border-box;
-                --markdown-toolbar-surface:var(--markdown-toolbar-background,var(--markdown-effective-frame-color));
+                --markdown-toolbar-surface:var(--markdown-toolbar-background,light-dark(ButtonFace,var(--markdown-effective-frame-color)));
                 background:var(--markdown-toolbar-surface);
                 color:var(--markdown-toolbar-color,ButtonText);
                 border-radius:0 max(0px,calc(var(--markdown-border-radius,2px) - 1px)) 0 5px;
@@ -302,7 +302,8 @@ export class PackdownEditor extends HTMLElement {
                 border-radius:var(--markdown-frame-radius);
             }
             packdown-editor [data-markdown-floating] {
-                position:fixed;background:var(--markdown-floating-background,ButtonFace);color:var(--markdown-toolbar-color,ButtonText);
+                --markdown-toolbar-surface:var(--markdown-floating-background,ButtonFace);
+                position:fixed;background:var(--markdown-toolbar-surface);color:var(--markdown-toolbar-color,ButtonText);
                 padding:.3rem;border:1px solid var(--markdown-floating-border,currentColor);border-radius:.5rem;z-index:3
             }
             packdown-editor [data-markdown-bold-icon] {
@@ -312,6 +313,22 @@ export class PackdownEditor extends HTMLElement {
             }
             packdown-editor [data-markdown-floating] button {
                 display:inline-flex;align-items:center;justify-content:center;
+                width:calc(128 * var(--markdown-mark-unit) + .75rem);
+                height:calc(128 * var(--markdown-mark-unit) + .75rem);
+                border:0;background:transparent;color:inherit;padding:0;
+            }
+            packdown-editor [data-markdown-action=bold] {position:relative;isolation:isolate}
+            packdown-editor [data-markdown-action=bold]::before {
+                content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+                width:calc(128 * var(--markdown-mark-unit));height:calc(128 * var(--markdown-mark-unit));
+                border-radius:calc(15 * var(--markdown-mark-unit));
+                background:var(--markdown-toolbar-color,ButtonText);
+                opacity:0;z-index:-1;pointer-events:none;transition:opacity 120ms ease;
+            }
+            packdown-editor [data-markdown-action=bold] > svg {transition:color 120ms ease}
+            packdown-editor [data-markdown-action=bold][aria-pressed=true]::before {opacity:1}
+            packdown-editor [data-markdown-action=bold][aria-pressed=true] > svg {
+                color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface));
             }
             @container (max-width: 420px) {
                 packdown-editor [data-markdown-actions] {flex-direction:column-reverse;align-items:flex-end}
@@ -332,7 +349,9 @@ export class PackdownEditor extends HTMLElement {
                 packdown-editor [data-markdown-toolbar] button[data-markdown-action=menu],
                 packdown-editor [data-markdown-mode-highlight],
                 packdown-editor [data-mode-copy],
-                packdown-editor [data-markdown-mode] > button::after {transition:none}
+                packdown-editor [data-markdown-mode] > button::after,
+                packdown-editor [data-markdown-action=bold]::before,
+                packdown-editor [data-markdown-action=bold] > svg {transition:none}
             }
             packdown-editor textarea[data-markdown-source] {
                 display:block;box-sizing:border-box;width:100%;flex:1 1 auto;min-height:6em;
@@ -344,7 +363,6 @@ export class PackdownEditor extends HTMLElement {
             }
             packdown-editor [data-editor-mode=markdown] [data-markdown-floating] {display:none!important}
             packdown-editor [hidden]:not([data-markdown-menu]) {display:none!important}
-            packdown-editor [data-markdown-action=bold][aria-pressed=true] {outline:2px solid currentColor}
             packdown-editor > textarea {
                 display:block;width:100%;height:100%;min-height:9em;box-sizing:border-box;resize:none;
                 border:0;outline:none;margin:0;box-shadow:none;
