@@ -90,7 +90,7 @@ private struct MeasuredSource: Collection {
     let long = String(repeating: "x", count: 1000)
     let source = "**" + long + "**__more__ and **unmatched"
     let doc = MarkdownParser.parse(source)
-    #expect(doc.paragraphs == [MarkdownParagraph([
+    #expect(doc.blocks == [MarkdownBlock([
         .text(long, bold: true), .text("more", bold: true),
         .text(" and **unmatched", bold: false)
     ])])
@@ -104,4 +104,54 @@ private struct MeasuredSource: Collection {
     #expect(MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { _ in true })
     #expect(reads.count < 4 * source.count)
     #expect(MarkdownHTMLRenderer.render(source) == "<p>" + source + "</p>")
+}
+
+@Test func firstHeadingStopsBeforeRestOfDocument() {
+    for heading in ["# **First**", "**First**\n===="] {
+        let prefix = "Intro\n\n" + heading + "\n"
+        let source = prefix + String(repeating: "**unfinished ", count: 100_000)
+        let reads = Reads()
+        var text = ""
+        var firstH1: String?
+        let completed = MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { event in
+            switch event.kind {
+            case .beginParagraph, .beginHeading: text = ""
+            case .text(let value): text += value
+            case .softBreak, .hardBreak: text += " "
+            case .endHeading(level: 1):
+                firstH1 = text
+                return false
+            default: break
+            }
+            return true
+        }
+        #expect(!completed)
+        #expect(firstH1 == "First")
+        #expect(reads.count < 150)
+        #expect(reads.furthest! < source.index(source.startIndex, offsetBy: prefix.count))
+    }
+}
+
+@Test func atxAnnouncesHeadingBeforeScanningItsContent() {
+    let source = "# " + String(repeating: "x", count: 100_000)
+    let reads = Reads()
+    let completed = MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { event in
+        #expect(event.kind == .beginHeading(level: 1))
+        #expect(String(source[event.range]) == "# ")
+        return false
+    }
+    #expect(!completed)
+    #expect(reads.count < 20)
+}
+
+@Test func headingRanges() {
+    let source = "# Title ###\r\n\r\nSecond\r\n---"
+    var kinds: [MarkdownEvent.Kind] = []
+    var ranges: [String] = []
+    MarkdownParser.stream(source) {
+        kinds.append($0.kind); ranges.append(String(source[$0.range])); return true
+    }
+    #expect(kinds == [.beginHeading(level: 1), .text("Title"), .endHeading(level: 1),
+                      .beginParagraph, .text("Second"), .endHeading(level: 2)])
+    #expect(ranges == ["# ", "Title", " ###", "", "Second", "\r\n---"])
 }

@@ -63,6 +63,7 @@ final class MarkdownFile: NSDocument {
             padding: 28px 32px;
             overflow-wrap: anywhere;
           }
+          h1, h2, h3, h4, h5, h6 { white-space: pre-wrap; }
           p { margin: 0 0 1em; white-space: pre-wrap; }
         </style>
         </head>

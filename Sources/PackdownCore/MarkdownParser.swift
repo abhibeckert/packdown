@@ -1,8 +1,12 @@
 /// A syntax event with its range in the original source string. Paragraph
 /// boundaries are zero-width; delimiter and break ranges include their syntax.
+/// An ATX heading begins with beginHeading. A Setext heading begins provisionally
+/// with beginParagraph and ends with endHeading when its underline is recognized.
+/// Consumers may discard paragraph data as soon as its ending is known.
 public struct MarkdownEvent: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case beginParagraph, endParagraph
+        case beginHeading(level: Int), endHeading(level: Int)
         case beginStrong, endStrong
         case text(String)
         case hardBreak, softBreak
@@ -34,6 +38,8 @@ public enum MarkdownParser {
         let end = source.endIndex
         var index = source.startIndex
         var paragraph = false
+        var heading: (level: Int, contentEnd: String.Index, lineEnd: String.Index, following: String.Index)?
+        var limit = end
         var closeAt: String.Index?
         var failedMarkers: Set<Character> = []
         var textStart = index
@@ -57,26 +63,82 @@ public enum MarkdownParser {
             }
             return false
         }
+        func skipIndent(_ start: String.Index) -> String.Index? {
+            var p = start
+            var spaces = 0
+            while p < end, source[p] == " " {
+                spaces += 1
+                if spaces > 3 { return nil }
+                p = after(p)
+            }
+            return p
+        }
+        func atxOpening(_ start: String.Index) -> (level: Int, contentStart: String.Index)? {
+            guard var p = skipIndent(start), p < end, source[p] == "#" else { return nil }
+            var level = 0
+            while p < end, source[p] == "#" {
+                level += 1
+                if level > 6 { return nil }
+                p = after(p)
+            }
+            guard p == end || isNewline(source[p]) || source[p] == " " || source[p] == "\t" else { return nil }
+            while p < end, source[p] == " " || source[p] == "\t" { p = after(p) }
+            return (level, p)
+        }
+        func atxEnding(_ start: String.Index) -> (contentEnd: String.Index, lineEnd: String.Index, following: String.Index) {
+            var p = start
+            var last = start
+            var whitespaceStart: String.Index?
+            var closingStart: String.Index?
+            var previous: Character?
+            while p < end, !isNewline(source[p]) {
+                let char = source[p]
+                if char == " " || char == "\t" {
+                    if whitespaceStart == nil { whitespaceStart = p }
+                } else {
+                    if char == "#" {
+                        if previous != "#" { closingStart = whitespaceStart ?? (p == start ? start : nil) }
+                    } else { closingStart = nil }
+                    whitespaceStart = nil
+                    last = after(p)
+                }
+                previous = char
+                p = after(p)
+            }
+            return (closingStart ?? last, p, p < end ? after(p) : p)
+        }
+        func setextUnderline(_ start: String.Index) -> (level: Int, lineEnd: String.Index, following: String.Index)? {
+            guard var p = skipIndent(start), p < end else { return nil }
+            let marker = source[p]
+            guard marker == "=" || marker == "-" else { return nil }
+            while p < end, source[p] == marker { p = after(p) }
+            while p < end, source[p] == " " || source[p] == "\t" { p = after(p) }
+            guard p == end || isNewline(source[p]) else { return nil }
+            return (marker == "=" ? 1 : 2, p, p < end ? after(p) : p)
+        }
+        func continuation(_ start: String.Index) -> Bool {
+            nonblank(start) && atxOpening(start) == nil && setextUnderline(start) == nil
+        }
         // Read the preceding character only when testing a delimiter.
         func delimiter(_ i: String.Index, previous: Character?) -> String.Index? {
             let char = source[i]
             guard char == "*" || char == "_", previous != char else { return nil }
             let second = after(i)
-            guard second < end, source[second] == char else { return nil }
+            guard second < limit, source[second] == char else { return nil }
             let next = after(second)
-            guard next == end || source[next] != char else { return nil }
+            guard next == limit || source[next] != char else { return nil }
             return next
         }
         func closingDelimiter(from start: String.Index, marker: Character) -> String.Index? {
             var p = start
             var previous = marker
-            while p < end {
+            while p < limit {
                 let char = source[p]
                 let next = after(p)
-                if isNewline(char), !nonblank(next) { break }
-                if char == "\\", next < end {
+                if isNewline(char), !continuation(next) { break }
+                if char == "\\", next < limit {
                     let escaped = source[next]
-                    if isNewline(escaped), !nonblank(after(next)) { break }
+                    if isNewline(escaped), !continuation(after(next)) { break }
                     previous = escaped
                     p = after(next)
                     continue
@@ -106,7 +168,21 @@ public enum MarkdownParser {
         }
 
         var previous: Character?
-        while index < end {
+        while index < end || paragraph {
+            if let active = heading, index == active.contentEnd {
+                appendSpaces(until: index)
+                guard flush(index), emit(.endHeading(level: active.level), index, active.lineEnd) else { return false }
+                index = active.following
+                heading = nil
+                limit = end
+                paragraph = false
+                continue
+            }
+            if index == end {
+                appendSpaces(until: end)
+                guard flush(end), emit(.endParagraph, end, end) else { return false }
+                break
+            }
             if !paragraph {
                 guard nonblank(index) else {
                     while index < end {
@@ -120,6 +196,15 @@ public enum MarkdownParser {
                 failedMarkers.removeAll(keepingCapacity: true)
                 previous = nil
                 textStart = index
+                if let opening = atxOpening(index) {
+                    guard emit(.beginHeading(level: opening.level), index, opening.contentStart) else { return false }
+                    let ending = atxEnding(opening.contentStart)
+                    heading = (opening.level, ending.contentEnd, ending.lineEnd, ending.following)
+                    limit = ending.contentEnd
+                    index = opening.contentStart
+                    textStart = index
+                    continue
+                }
                 guard emit(.beginParagraph, index, index) else { return false }
             }
 
@@ -128,7 +213,14 @@ public enum MarkdownParser {
             if isNewline(char) {
                 // A blank following line terminates the paragraph, rather than
                 // introducing a soft/hard break.
-                if !nonblank(next) {
+                if let underline = setextUnderline(next) {
+                    appendSpaces(until: index)
+                    guard flush(index), emit(.endHeading(level: underline.level), index, underline.lineEnd) else { return false }
+                    paragraph = false
+                    index = underline.following
+                    continue
+                }
+                if !nonblank(next) || atxOpening(next) != nil {
                     appendSpaces(until: index)
                     guard flush(index), emit(.endParagraph, index, index) else { return false }
                     paragraph = false
@@ -153,10 +245,10 @@ public enum MarkdownParser {
                 continue
             }
 
-            if char == "\\", next < end {
+            if char == "\\", next < limit {
                 let escaped = source[next]
                 let finish = after(next)
-                if isNewline(escaped), nonblank(finish) {
+                if isNewline(escaped), continuation(finish) {
                     appendSpaces(until: index)
                     guard flush(index), emit(.hardBreak, index, finish) else { return false }
                     textStart = finish
@@ -164,7 +256,7 @@ public enum MarkdownParser {
                     index = finish
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -187,7 +279,7 @@ public enum MarkdownParser {
             }
             if closeAt == nil, (char == "*" || char == "_"), !failedMarkers.contains(char),
                let finish = delimiter(index, previous: previous),
-               finish < end, !source[finish].isWhitespace {
+               finish < limit, !source[finish].isWhitespace {
                 appendSpaces(until: index)
                 // Deliver resolved text before searching an unresolved pair.
                 guard flush(index) else { return false }
@@ -215,17 +307,13 @@ public enum MarkdownParser {
             index = next
             if count >= 256, pendingSpaces == nil, !flush(index) { return false }
         }
-        if paragraph {
-            appendSpaces(until: end)
-            guard flush(end), emit(.endParagraph, end, end) else { return false }
-        }
         return true
     }
 }
 
 enum MarkdownDocumentBuilder {
     static func build(_ source: String) -> MarkdownDocument {
-        var paragraphs: [MarkdownParagraph] = []
+        var blocks: [MarkdownBlock] = []
         var inlines: [MarkdownInline] = []
         var bold = false
         var text = ""
@@ -237,10 +325,14 @@ enum MarkdownDocumentBuilder {
         }
         MarkdownParser.stream(source) { event in
             switch event.kind {
-            case .beginParagraph: break
+            case .beginParagraph, .beginHeading: break
             case .endParagraph:
                 flush()
-                paragraphs.append(MarkdownParagraph(inlines))
+                blocks.append(MarkdownBlock(inlines))
+                inlines = []
+            case .endHeading(let level):
+                flush()
+                blocks.append(MarkdownBlock(inlines, kind: .heading(level)))
                 inlines = []
             case .beginStrong:
                 flush()
@@ -258,6 +350,6 @@ enum MarkdownDocumentBuilder {
             }
             return true
         }
-        return MarkdownDocument(paragraphs: paragraphs, originalSource: source)
+        return MarkdownDocument(blocks: blocks, originalSource: source)
     }
 }

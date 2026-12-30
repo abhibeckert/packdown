@@ -17,7 +17,7 @@ Implement each feature in both renderers with shared exact-HTML fixtures, and
 support editing and round trips where appropriate.
 
 - [ ] Complete Markdown punctuation escaping and CommonMark whitespace/line-break edge cases.
-- [ ] ATX headings H1–H6 and Setext H1/H2.
+- [x] ATX headings H1–H6 and Setext H1/H2.
 - [ ] Italic, combined bold/italic and strikethrough.
 - [ ] Ordered and unordered lists, including nesting.
 - [ ] Standard GFM task-list checkboxes (checked and unchecked).

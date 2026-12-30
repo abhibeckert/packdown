@@ -92,8 +92,8 @@ import PackdownCore
                (start == 0 || (prefix[start - 1] != "\\" && prefix[start - 1] != "*")) {
                 let candidate = String(prefix[start...])
                 let parsed = MarkdownParser.parse(candidate)
-                guard parsed.paragraphs.count == 1, parsed.paragraphs[0].inlines.count == 1,
-                      case .text(_, bold: true) = parsed.paragraphs[0].inlines[0],
+                guard parsed.blocks.count == 1, parsed.blocks[0].inlines.count == 1,
+                      case .text(_, bold: true) = parsed.blocks[0].inlines[0],
                       let range = document.createRange?().object else { return }
                 root.packdownApplyingRule = .boolean(true)
                 _ = range.setStart?(node, offset - candidate.utf16.count)
@@ -272,15 +272,15 @@ import PackdownCore
     }
 
     private static func documentFromEditor(_ editor: JSObject) -> MarkdownDocument {
-        var paragraphs: [MarkdownParagraph] = []
+        var blocks: [MarkdownBlock] = []
         var current: [MarkdownInline] = []
-        func flush(_ force: Bool = false) {
+        func flush(_ force: Bool = false, kind: MarkdownBlock.Kind = .paragraph) {
             if force || !current.isEmpty {
                 // Browsers keep an extra trailing BR to display the caret.
                 if current.count == 1, case .hardBreak = current[0] { current.removeAll() }
                 else if current.count >= 2, case .hardBreak = current[current.count - 1],
                         case .hardBreak = current[current.count - 2] { current.removeLast() }
-                paragraphs.append(MarkdownParagraph(current))
+                blocks.append(MarkdownBlock(current, kind: kind))
                 current.removeAll(keepingCapacity: true)
             }
         }
@@ -301,7 +301,9 @@ import PackdownCore
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
             if tag == "BR" { current.append(.hardBreak(bold: bold)); return }
-            let block = tag == "P" || tag == "DIV"
+            let headingLevel = tag.count == 2 && tag.first == "H" ? Int(tag.dropFirst()) : nil
+            let kind: MarkdownBlock.Kind = headingLevel.flatMap { (1...6).contains($0) ? .heading($0) : nil } ?? .paragraph
+            let block = tag == "P" || tag == "DIV" || kind != .paragraph
             if block { flush() }
             let strong = bold || tag == "B" || tag == "STRONG" || node.style.object?.fontWeight.string == "bold" ||
                 node.style.object?.fontWeight.string == "700"
@@ -310,7 +312,7 @@ import PackdownCore
                     if let child = children[i].object { walk(child, bold: strong) }
                 }
             }
-            if block { flush(true) }
+            if block { flush(true, kind: kind) }
         }
         if let nodes = editor.childNodes.object {
             for i in 0..<Int(nodes.length.number ?? 0) {
@@ -326,8 +328,8 @@ import PackdownCore
         }
         flush()
         // Empty editor represents an empty document, not an empty paragraph.
-        if paragraphs.count == 1 && paragraphs[0].inlines.isEmpty { paragraphs.removeAll() }
-        return MarkdownDocument(paragraphs: paragraphs)
+        if blocks.count == 1 && blocks[0].kind == .paragraph && blocks[0].inlines.isEmpty { blocks.removeAll() }
+        return MarkdownDocument(blocks: blocks)
     }
 }
 #endif

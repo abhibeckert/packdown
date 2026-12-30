@@ -6,10 +6,11 @@ const graphemes = text => /[^\x00-\x7f]/.test(text)
 const whitespace = char => /^\p{White_Space}/u.test(char);
 const escapes = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 
-function renderParagraph(source) {
+function renderBlock(source, level = 0) {
+    const tag = level ? "h" + level : "p";
     const chars = graphemes(source);
     const n = chars.length;
-    let html = '<p>', buffer = '', close = -1, i = 0;
+    let html = '<' + tag + '>', buffer = '', close = -1, i = 0;
     const delimiter = j => j + 1 < n &&
         (chars[j] === '*' || chars[j] === '_') && chars[j + 1] === chars[j] &&
         chars[j - 1] !== chars[j] && chars[j + 2] !== chars[j];
@@ -21,7 +22,7 @@ function renderParagraph(source) {
             if (next === '\n') {
                 flush(); html += '<br>'; i += 2; continue;
             }
-            if (next === '*' || next === '_' || next === '\\') {
+            if ('*_\\#-='.includes(next)) {
                 buffer += next; i += 2; continue;
             }
         }
@@ -51,21 +52,29 @@ function renderParagraph(source) {
         i++;
     }
     flush();
-    return html + '</p>';
+    return html + '</' + tag + '>';
 }
 
 export function renderMarkdown(source) {
     if (typeof source !== 'string') throw new TypeError('Markdown must be a string.');
     const paragraphs = [];
     let lines = [];
-    const flush = () => {
+    const flush = (level = 0) => {
         if (lines.length) {
-            paragraphs.push(renderParagraph(lines.join('\n')));
+            const text = lines.join('\n');
+            paragraphs.push(renderBlock(level ? text.replace(/^[ \t]+|[ \t]+$/g, '') : text, level));
             lines = [];
         }
     };
     for (const line of source.split(/\r\n|\r|\n/)) {
-        if (/^[ \t]*$/.test(line)) flush();
+        const atx = /^ {0,3}(#{1,6})(?:[ \t]+|$)([\s\S]*)$/.exec(line);
+        const underline = /^ {0,3}(=+|-+)[ \t]*$/.exec(line);
+        if (atx) {
+            flush();
+            paragraphs.push(renderBlock(atx[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''), atx[1].length));
+        } else if (underline && lines.length) {
+            flush(underline[1][0] === '=' ? 1 : 2);
+        } else if (/^[ \t]*$/.test(line)) flush();
         else lines.push(line);
     }
     flush();

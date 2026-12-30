@@ -31,5 +31,20 @@ Direct HTML consumes the stream without constructing a document.
 Peak process RSS: 7,536,640 bytes (7.19 MiB), including the benchmark
 harness, which now also measures direct rendering.
 
+## 30 December 2026 — headings
+
+Same host, compiler, fixture and optimized build; 78% CPU idle before the
+run, no concurrent builds or tests, no thermal or performance warnings.
+The original benchmark input is unchanged; the parser now also recognizes
+heading boundaries, and the renderer finalizes the block's tag.
+
+| Input bytes | Iterations | Parse median / p95 | HTML median / p95 | Direct HTML median / p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 926 | 100 | 0.105 / 0.148 ms | 0.073 / 0.104 ms | 0.162 / 0.229 ms |
+| 11,598 | 60 | 0.647 / 0.817 ms | 0.443 / 0.566 ms | 1.001 / 1.271 ms |
+| 115,998 | 25 | 6.362 / 7.124 ms | 4.409 / 4.810 ms | 10.004 / 10.723 ms |
+
+Peak process RSS: 7,864,320 bytes (7.5 MiB), including the benchmark harness.
+
 Run `Tools/benchmark.sh` separately from correctness tests. Compare like
 measurements and record the platform, compiler, fixture and build configuration.

@@ -115,7 +115,9 @@ export class PackdownEditor extends HTMLElement {
             }
             /* Whitespace within paragraphs is editable content; whitespace between
                block elements is only HTML source formatting. */
+            packdown-editor [data-markdown-editor] :is(h1,h2,h3,h4,h5,h6) {white-space:pre-wrap;}
             packdown-editor [data-markdown-editor] p {white-space:pre-wrap;margin-block:0 var(--markdown-paragraph-margin,1em)}
+            packdown-editor [data-markdown-editor] > :first-child {margin-block-start:0}
             packdown-editor [data-markdown-toolbar] {
                 --markdown-toolbar-row-height:calc(128 * var(--markdown-mark-unit) + .75rem);
                 --markdown-mark-height:calc(128 * var(--markdown-mark-unit));

@@ -47,6 +47,25 @@ export function registerTests(test) {
         equal(f.editor.textContent, 'Café 👩🏽‍💻 and e\u0301, 中文, & <script>');
         equal(f.output.value, source);
     });
+    test('headings render semantically and survive rich editing', async context => {
+        const source = '  # Title ##\n\nSecond **heading**\n---\n\n###### Last\n\nBody.';
+        const f = await fixture(context, source);
+        equal(f.editor.querySelector('h1').textContent, 'Title');
+        equal(f.editor.querySelector('h2 strong').textContent, 'heading');
+        equal(f.editor.querySelector('h6').textContent, 'Last');
+        equal(getComputedStyle(f.editor.firstElementChild).marginTop, '0px');
+        equal(parseFloat(getComputedStyle(f.editor.querySelector('h2')).marginTop)>0,true);
+        equal(Math.abs(f.editor.firstElementChild.getBoundingClientRect().top -
+            f.editor.getBoundingClientRect().top - parseFloat(getComputedStyle(f.editor).paddingTop))<.1,true);
+        equal(f.output.value, source);
+        f.editor.focus();
+        select(f.editor.querySelector('p').firstChild, 5);
+        insert(' More');
+        equal(f.output.value, '# Title\n\n## Second **heading**\n\n###### Last\n\nBody. More');
+        select(f.editor.querySelector('h1').firstChild, 5);
+        insert(' updated');
+        equal(f.output.value, '# Title updated\n\n## Second **heading**\n\n###### Last\n\nBody. More');
+    });
     test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
         const source = 'First  paragraph.\n\nSecond paragraph.';
         const f = await fixture(context,source);

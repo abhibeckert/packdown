@@ -240,9 +240,9 @@
     "name" : "HTML in bold"
   },
   {
-    "html" : "<p>## Title - Item &gt; Quote</p>\n<p>`code` [link](https://example.org)</p>",
+    "html" : "<h2>Title</h2>\n<p>- Item &gt; Quote</p>\n<p>`code` [link](https://example.org)</p>",
     "markdown" : "## Title\n- Item\n> Quote\n\n`code` [link](https://example.org)",
-    "name" : "Unsupported Markdown"
+    "name" : "Heading followed by unsupported blocks"
   },
   {
     "html" : "<p>```swift let x = 1 ```</p>",
@@ -868,5 +868,160 @@
     "html" : "<p>b<strong>&amp; ́&quot;</strong>👩🏽‍💻​**́*aa👩🏽‍💻é__&amp;  b*b*​* \ta ́éé&quot;&quot; b** ́</p>",
     "markdown" : "b__& ́\"__👩🏽‍💻​**́*aa👩🏽‍💻é__&  b*b*​*\n\ta ́éé\"\" b** ́",
     "name" : "Generated 100"
+  },
+  {
+    "html" : "<h1>One</h1>\n<h2>Two</h2>\n<h3>Three</h3>\n<h4>Four</h4>\n<h5>Five</h5>\n<h6>Six</h6>",
+    "markdown" : "# One\n## Two\n### Three\n#### Four\n##### Five\n###### Six",
+    "name" : "ATX 1–6"
+  },
+  {
+    "html" : "<h3>Title</h3>",
+    "markdown" : "   ###\tTitle  \t",
+    "name" : "ATX indentation and tabs"
+  },
+  {
+    "html" : "<h2>Title</h2>",
+    "markdown" : "## Title ###  ",
+    "name" : "ATX closing hashes"
+  },
+  {
+    "html" : "<h1>Title###</h1>",
+    "markdown" : "# Title###",
+    "name" : "ATX closing hashes require space"
+  },
+  {
+    "html" : "<h1>Title #</h1>",
+    "markdown" : "# Title # ##",
+    "name" : "ATX separated closing runs"
+  },
+  {
+    "html" : "<h1>Title ###</h1>",
+    "markdown" : "# Title \\###",
+    "name" : "ATX escaped closing hash"
+  },
+  {
+    "html" : "<h2></h2>",
+    "markdown" : "## ##",
+    "name" : "ATX only markers"
+  },
+  {
+    "html" : "<h6></h6>",
+    "markdown" : "######",
+    "name" : "ATX empty EOF"
+  },
+  {
+    "html" : "<h1></h1>\n<p>Paragraph</p>",
+    "markdown" : "#\nParagraph",
+    "name" : "ATX empty followed by paragraph"
+  },
+  {
+    "html" : "<p>####### Title</p>",
+    "markdown" : "####### Title",
+    "name" : "ATX invalid long delimiter"
+  },
+  {
+    "html" : "<p>#Title</p>",
+    "markdown" : "#Title",
+    "name" : "ATX invalid missing space"
+  },
+  {
+    "html" : "<p>    # Title</p>",
+    "markdown" : "    # Title",
+    "name" : "ATX four spaces"
+  },
+  {
+    "html" : "<h1><strong>Bold</strong> &amp; &lt;em&gt; 👩🏽‍💻</h1>",
+    "markdown" : "# **Bold** & <em> 👩🏽‍💻",
+    "name" : "ATX inline formatting and escaping"
+  },
+  {
+    "html" : "<p>Before</p>\n<h2>Heading</h2>\n<p>After</p>",
+    "markdown" : "Before\n## Heading\nAfter",
+    "name" : "ATX interrupts paragraph"
+  },
+  {
+    "html" : "<p>**before</p>\n<h1>after**</h1>",
+    "markdown" : "**before\n# after**",
+    "name" : "ATX strong cannot cross heading"
+  },
+  {
+    "html" : "<h1>**before</h1>\n<p>after**</p>",
+    "markdown" : "# **before\nafter**",
+    "name" : "ATX strong cannot cross newline"
+  },
+  {
+    "html" : "<h1>Title</h1>",
+    "markdown" : "Title\n====",
+    "name" : "Setext H1"
+  },
+  {
+    "html" : "<h2>Title</h2>",
+    "markdown" : "Title\n----",
+    "name" : "Setext H2"
+  },
+  {
+    "html" : "<h2>Title</h2>",
+    "markdown" : "Title\n-",
+    "name" : "Setext single marker"
+  },
+  {
+    "html" : "<h1>Title</h1>\n<p>After</p>",
+    "markdown" : "  Title  \r\n   ==\t\r\nAfter",
+    "name" : "Setext CRLF indentation"
+  },
+  {
+    "html" : "<h2>First line Second <strong>line</strong></h2>",
+    "markdown" : "First line\nSecond **line**\n---",
+    "name" : "Setext multiline"
+  },
+  {
+    "html" : "<h1>First<br>Second</h1>",
+    "markdown" : "First  \nSecond\n===",
+    "name" : "Setext multiline hard break"
+  },
+  {
+    "html" : "<p>Title</p>\n<p>===</p>",
+    "markdown" : "Title\n\n===",
+    "name" : "Setext blank line prevents heading"
+  },
+  {
+    "html" : "<p>Title - - -</p>",
+    "markdown" : "Title\n- - -",
+    "name" : "Setext invalid spaced underline"
+  },
+  {
+    "html" : "<h1>**Title</h1>\n<p>More**</p>",
+    "markdown" : "**Title\n===\nMore**",
+    "name" : "Setext stronger than unresolved bold"
+  },
+  {
+    "html" : "<h1><strong>First Second</strong></h1>",
+    "markdown" : "**First\nSecond**\n===",
+    "name" : "Setext inline bold across lines"
+  },
+  {
+    "html" : "<h1>Heading</h1>\n<p>===</p>",
+    "markdown" : "# Heading\n===",
+    "name" : "Setext not after ATX"
+  },
+  {
+    "html" : "<p># Literal</p>",
+    "markdown" : "\\# Literal",
+    "name" : "Escaped ATX prefix"
+  },
+  {
+    "html" : "<p>Title ---</p>",
+    "markdown" : "Title\n\\---",
+    "name" : "Escaped Setext underline"
+  },
+  {
+    "html" : "<p>Text\\</p>\n<h1>Heading</h1>",
+    "markdown" : "Text\\\n# Heading",
+    "name" : "Backslash before interrupted paragraph"
+  },
+  {
+    "html" : "<h1>One</h1>\n<h2>Two</h2>\n<p>Three</p>\n<h3>Four</h3>",
+    "markdown" : "# One\n\nTwo\n---\nThree\n\n### Four",
+    "name" : "Mixed headings and text"
   }
 ]

@@ -6,8 +6,9 @@ public enum MarkdownHTMLRenderer {
         var bold = false
         MarkdownParser.stream(source) { event in
             switch event.kind {
-            case .beginParagraph: writer.beginParagraph()
-            case .endParagraph: writer.endParagraph()
+            case .beginParagraph, .beginHeading: break
+            case .endParagraph: writer.endBlock(.paragraph)
+            case .endHeading(let level): writer.endBlock(.heading(level))
             case .beginStrong: bold = true
             case .endStrong: bold = false
             case .text(let value): writer.append(.text(value, bold: bold))
@@ -21,47 +22,53 @@ public enum MarkdownHTMLRenderer {
 
     public static func render(_ document: MarkdownDocument) -> String {
         var writer = Writer()
-        for paragraph in document.paragraphs {
-            writer.beginParagraph()
-            for inline in paragraph.inlines { writer.append(inline) }
-            writer.endParagraph()
+        for block in document.blocks {
+            for inline in block.inlines { writer.append(inline) }
+            writer.endBlock(block.kind)
         }
         return writer.output
     }
 
     private struct Writer {
         var output = ""
+        var content = ""
         var bold = false
 
-        mutating func beginParagraph() {
+        // A Setext underline resolves the tag only after the block's inlines.
+        mutating func endBlock(_ kind: MarkdownBlock.Kind) {
+            if bold { content += "</strong>"; bold = false }
             if !output.isEmpty { output += "\n" }
-            output += "<p>"
-        }
-
-        mutating func endParagraph() {
-            if bold { output += "</strong>"; bold = false }
-            output += "</p>"
+            let tag: String
+            switch kind {
+            case .paragraph: tag = "p"
+            case .heading(let level):
+                tag = "h\(level)"
+                content = String(content.drop(while: { $0 == " " || $0 == "\t" }).reversed()
+                    .drop(while: { $0 == " " || $0 == "\t" }).reversed())
+            }
+            output += "<" + tag + ">" + content + "</" + tag + ">"
+            content = ""
         }
 
         mutating func append(_ inline: MarkdownInline) {
             if inline.isBold != bold {
-                output += bold ? "</strong>" : "<strong>"
+                content += bold ? "</strong>" : "<strong>"
                 bold = inline.isBold
             }
             switch inline {
             case .text(let value, _):
                 for character in value {
                     switch character {
-                    case "&": output += "&amp;"
-                    case "<": output += "&lt;"
-                    case ">": output += "&gt;"
-                    case "\"": output += "&quot;"
-                    case "'": output += "&#39;"
-                    default: output.append(character)
+                    case "&": content += "&amp;"
+                    case "<": content += "&lt;"
+                    case ">": content += "&gt;"
+                    case "\"": content += "&quot;"
+                    case "'": content += "&#39;"
+                    default: content.append(character)
                     }
                 }
-            case .hardBreak: output += "<br>"
-            case .softBreak: output += " "
+            case .hardBreak: content += "<br>"
+            case .softBreak: content += " "
             }
         }
     }
