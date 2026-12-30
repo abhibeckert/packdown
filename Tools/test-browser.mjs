@@ -67,7 +67,7 @@ try {
     // Also load the actual playground using the same generated assets.
     await send('Page.navigate',{url:pathToFileURL(join(root,'demo.html')).href});
     let demoReady;
-    for(let i=0;i<60&&!demoReady;i++){await delay(250);demoReady=await evaluate("location.protocol==='file:' && document.querySelector('#editor')?.active && document.querySelector('#renderer strong')?.textContent==='Markdown'");}
+    for(let i=0;i<60&&!demoReady;i++){await delay(250);demoReady=await evaluate("location.protocol==='file:' && document.querySelector('#editor')?.active && document.querySelector('#editor [data-markdown-menu]')?.hidden===false && document.querySelector('#renderer strong')?.textContent==='Markdown'");}
     if (!demoReady) throw new Error('Playground did not initialize.');
     const updated = await evaluate(`(() => {
         const editor = document.querySelector('#editor');

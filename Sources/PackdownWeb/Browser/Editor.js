@@ -395,7 +395,7 @@ export class PackdownEditor extends HTMLElement {
         });
         const toolbar = this.root.querySelector('[data-markdown-toolbar]');
         const menu = toolbar.querySelector('[data-markdown-menu]');
-        menu.hidden = !this.initialPreferences.toolbarOpen;
+        menu.hidden = this.initialPreferences.toolbarOpen === false;
         toolbar.querySelector('[data-markdown-action=menu]').setAttribute('aria-expanded',String(!menu.hidden));
         // Sample Shift when an animation is triggered, just like macOS's
         // slow-motion transitions. Keep that speed for the whole motion.
@@ -490,7 +490,7 @@ export class PackdownEditor extends HTMLElement {
             return preferences;
         } catch {
             // Blocked storage, malformed JSON or unavailable adapter is not
-            // an editor failure. Start in rich text with a closed toolbar.
+            // an editor failure. Start in rich text with an open toolbar.
             return {};
         }
     }

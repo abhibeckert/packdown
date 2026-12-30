@@ -1,10 +1,13 @@
 import {makeEditor as makePrototype} from './fixture.js';
 import {equal} from './assertions.js';
 
-// Tests use isolated preferences, not the interactive playground's saved state.
+// Animation tests start closed using isolated saved preferences.
 function prototype(source,theme='default') {
     const fixture=makePrototype(source,theme);
-    fixture.field.preferenceStorage=null;
+    fixture.field.preferenceStorage={
+        getItem:()=>JSON.stringify({toolbarOpen:false}),
+        setItem:()=>{}
+    };
     return fixture;
 }
 
@@ -245,6 +248,7 @@ export function registerTests(test) {
         const toolbar=field.root.querySelector('[data-markdown-toolbar]');
         const trigger=toolbar.querySelector('[data-markdown-action=menu]');
         equal(field.active,true);
+        equal(field.root.querySelector('[data-markdown-menu]').hidden,false);
         const nativeButton=doc.createElement('button');nativeButton.textContent='Button';doc.body.append(nativeButton);
         for(const scheme of ['light','dark']) {
             doc.documentElement.style.colorScheme=scheme;
@@ -279,6 +283,8 @@ export function registerTests(test) {
         equal(css(field).borderTopColor,'rgb(171, 205, 239)');
         equal(css(field).boxShadow,'rgb(171, 205, 239) 0px 0px 1px 1.5px');
         equal(css(field).outlineStyle,'none');
+        trigger.click();
+        equal(field.root.querySelector('[data-markdown-menu]').hidden,true);
         trigger.click();
         equal(field.root.querySelector('[data-markdown-menu]').hidden,false);
         field.modeSwitch.querySelector('button[value=markdown]').click();
@@ -579,9 +585,13 @@ export function registerTests(test) {
         const flush=()=>new Promise(resolve=>setTimeout(resolve,0));
         try {
             const first=await create('**First**');
-            equal(state(first),false);
+            equal(state(first),true);
             equal(first.field.mode,'rich');
             equal(localStorage.getItem(key),null);
+            equal(trigger(first).getAttribute('aria-expanded'),'true');
+            equal(first.root.querySelector('[data-markdown-actions]').inert,false);
+            trigger(first).click(); await flush();
+            equal(JSON.parse(localStorage.getItem(key)).toolbarOpen,false);
             trigger(first).click();
             choose(first,'markdown');
             await flush();
@@ -610,7 +620,7 @@ export function registerTests(test) {
             localStorage.setItem(key,'{invalid');
             const malformed=await create('Still editable');
             equal(malformed.field.mode,'rich');
-            equal(state(malformed),false);
+            equal(state(malformed),true);
         } finally {
             if(previous===null)localStorage.removeItem(key);
             else localStorage.setItem(key,previous);
@@ -623,6 +633,10 @@ export function registerTests(test) {
         const first=prototype('First');
         first.field.preferenceStorage=adapter;
         context.mount(first.field); await first.mount();
+        equal(first.root.querySelector('[data-markdown-menu]').hidden,false);
+        first.root.querySelector('[data-markdown-action=menu]').click();
+        await new Promise(resolve=>setTimeout(resolve,0));
+        equal(JSON.parse([...values.values()][0]).toolbarOpen,false);
         first.root.querySelector('[data-markdown-action=menu]').click();
         first.field.modeSwitch.querySelector('button[value=markdown]').click();
         await new Promise(resolve=>setTimeout(resolve,0));
@@ -635,7 +649,7 @@ export function registerTests(test) {
         broken.field.preferenceStorage={getItem(){throw new Error('blocked')},setItem(){throw new Error('blocked')}};
         context.mount(broken.field); await broken.mount();
         equal(broken.field.mode,'rich');
-        broken.root.querySelector('[data-markdown-action=menu]').click();
+        equal(broken.root.querySelector('[data-markdown-menu]').hidden,false);
         broken.field.modeSwitch.querySelector('button[value=markdown]').click();
         await new Promise(resolve=>setTimeout(resolve,0));
         equal(broken.field.mode,'markdown');
