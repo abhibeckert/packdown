@@ -18,4 +18,5 @@ private func renderingFixtures() throws -> [RenderingFixture] {
 @Test(arguments: try renderingFixtures())
 private func renderingParity(_ fixture: RenderingFixture) {
     #expect(MarkdownParser.parse(fixture.markdown).html == fixture.html)
+    #expect(MarkdownHTMLRenderer.render(fixture.markdown) == fixture.html)
 }

@@ -1,0 +1,107 @@
+import Testing
+@testable import PackdownCore
+
+@Test func eventKindsAndOriginalRanges() {
+    let source = "🙃 \\* **bold\r\nmore**  \r\nnext\\\nline\r\n\r\nlast"
+    var kinds: [MarkdownEvent.Kind] = []
+    var raw: [String] = []
+    #expect(MarkdownParser.stream(source) {
+        kinds.append($0.kind)
+        raw.append(String(source[$0.range]))
+        return true
+    })
+    #expect(kinds == [
+        .beginParagraph, .text("🙃 * "), .beginStrong, .text("bold"), .softBreak,
+        .text("more"), .endStrong, .hardBreak, .text("next"), .hardBreak,
+        .text("line"), .endParagraph, .beginParagraph, .text("last"), .endParagraph
+    ])
+    #expect(raw == [
+        "", "🙃 \\* ", "**", "bold", "\r\n", "more", "**", "  \r\n",
+        "next", "\\\n", "line", "", "", "last", ""
+    ])
+}
+
+// Count actual character reads, not elapsed time or merely emitted ranges.
+private final class Reads {
+    var count = 0
+    var furthest: String.Index?
+}
+private struct MeasuredSource: Collection {
+    let source: String
+    let reads: Reads
+    var startIndex: String.Index { source.startIndex }
+    var endIndex: String.Index { source.endIndex }
+    func index(after i: String.Index) -> String.Index { source.index(after: i) }
+    subscript(i: String.Index) -> Character {
+        reads.count += 1
+        if reads.furthest == nil || i > reads.furthest! { reads.furthest = i }
+        return source[i]
+    }
+}
+
+@Test func stopAtEveryEvent() {
+    let prefix = "A **bold**  \nline\n\n"
+    let source = prefix + String(repeating: "**unresolved ", count: 10_000)
+    var expected: [MarkdownEvent] = []
+    MarkdownParser.stream(prefix) { expected.append($0); return true }
+    let boundary = source.index(source.startIndex, offsetBy: prefix.count)
+    for stop in 1...expected.count {
+        let reads = Reads()
+        var events: [MarkdownEvent] = []
+        let completed = MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) {
+            events.append($0)
+            return events.count < stop
+        }
+        #expect(!completed)
+        #expect(events.map(\.kind) == expected.prefix(stop).map(\.kind))
+        #expect(reads.count < 100)
+        #expect(reads.furthest! < boundary)
+    }
+}
+
+@Test func stopBeforeUnresolvedDelimiter() {
+    let source = "Intro **" + String(repeating: "unfinished ", count: 10_000)
+    let reads = Reads()
+    var events: [MarkdownEvent.Kind] = []
+    #expect(!MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) {
+        events.append($0.kind)
+        return events.count < 2
+    })
+    #expect(events == [.beginParagraph, .text("Intro ")])
+    #expect(reads.count < 30)
+}
+
+@Test func longPlainTextStreamsInChunks() {
+    let source = String(repeating: "a", count: 100_000) + "  \nend"
+    let reads = Reads()
+    var events: [MarkdownEvent.Kind] = []
+    #expect(!MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) {
+        events.append($0.kind)
+        return events.count < 2
+    })
+    #expect(events == [.beginParagraph, .text(String(repeating: "a", count: 256))])
+    #expect(reads.count < 300)
+    let html = "<p>" + String(repeating: "a", count: 100_000) + "<br>end</p>"
+    #expect(MarkdownHTMLRenderer.render(source) == html)
+    #expect(MarkdownParser.parse(source).html == html)
+}
+
+@Test func documentConsumerPreservesInlineRunsAndSource() {
+    let long = String(repeating: "x", count: 1000)
+    let source = "**" + long + "**__more__ and **unmatched"
+    let doc = MarkdownParser.parse(source)
+    #expect(doc.paragraphs == [MarkdownParagraph([
+        .text(long, bold: true), .text("more", bold: true),
+        .text(" and **unmatched", bold: false)
+    ])])
+    #expect(doc.markdown == source)
+    #expect(MarkdownHTMLRenderer.render(source) == doc.html)
+}
+
+@Test func unmatchedDelimitersAreNotRepeatedlyScanned() {
+    let source = String(repeating: "**word ", count: 10_000)
+    let reads = Reads()
+    #expect(MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { _ in true })
+    #expect(reads.count < 4 * source.count)
+    #expect(MarkdownHTMLRenderer.render(source) == "<p>" + source + "</p>")
+}

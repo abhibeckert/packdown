@@ -14,11 +14,11 @@ import PackdownCore
         let alreadyMounted = root.dataset.markdownState.string == "ready"
         let source = options.object?.source.string ?? output.value.string ?? ""
         if alreadyMounted && source == output.value.string && options.object?.force.boolean != true { return }
-        let parsed = MarkdownParser.parse(source)
+        let html = MarkdownHTMLRenderer.render(source)
         root.packdownOriginalMarkdown = .string(JSString(source))
-        root.packdownOriginalHTML = .string(JSString(parsed.html))
+        root.packdownOriginalHTML = .string(JSString(html))
         output.value = .string(JSString(source))
-        editor.innerHTML = .string(JSString(parsed.html.isEmpty ? "<p><br></p>" : parsed.html))
+        editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : html))
         // The caller selects the content presentation; this is not Markdown
         // syntax or a style taken from the document itself.
         if let theme = options.object?.theme.string {

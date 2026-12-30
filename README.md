@@ -6,7 +6,7 @@ One portable engine. Markdown stays Markdown, in both source and rich-text views
 
 ## Components
 
-- **PackdownCore** — parsing, document model, safe rendering and serialization.
+- **PackdownCore** — stoppable syntax event stream, document model, safe rendering and serialization.
 - **PackdownWeb** — embeddable browser editor, linked into your Swift/WASM application.
 - **PackdownUI** (future) — native SwiftUI editor.
 - **PackdownJS** — tiny, dependency-free browser renderer with identical HTML output to PackdownCore. No WASM required.

@@ -8,7 +8,7 @@ case "$(uname -s)" in
     Darwin) set -- -sdk "$(xcrun --sdk macosx --show-sdk-path)" ;;
     *) set -- ;;
 esac
-"$SWIFTC" "$@" -O ../Sources/PackdownCore/Markdown.swift ../Benchmarks/main.swift -o "$tmp/markdown-benchmark"
+"$SWIFTC" "$@" -O ../Sources/PackdownCore/*.swift ../Benchmarks/main.swift -o "$tmp/markdown-benchmark"
 printf 'Commit: '; git rev-parse --short HEAD
 printf 'Host: '; uname -sm
 "$SWIFTC" --version

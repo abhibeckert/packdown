@@ -2,11 +2,11 @@
 
 ## Swift parser
 
-- [ ] Refactor PackdownCore into a syntax-only streaming parser. Emit structured
+- [x] Refactor PackdownCore into a syntax-only streaming parser. Emit structured
   block and inline events with source ranges as input is parsed. Allow the
   caller to stop after any event without parsing the remaining input or
   constructing a complete document first. Buffer only what the grammar needs.
-- [ ] Make HTML rendering, document construction and other processing separate
+- [x] Make HTML rendering, document construction and other processing separate
   consumers of the stream. Preserve the existing HTML output and source
   round-trip behaviour. Test early termination and bounded work.
   PackdownJS need not use this architecture; it still matches the HTML output.
