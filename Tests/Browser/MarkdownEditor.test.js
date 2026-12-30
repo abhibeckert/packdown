@@ -398,7 +398,11 @@ export function registerTests(test) {
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
             await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
         };
-        equal(frame.querySelectorAll('svg[data-frame-cap]').length,2);
+        equal(frame.childElementCount,0);
+        equal(getComputedStyle(frame).borderTopStyle,'solid');
+        equal(getComputedStyle(frame).borderTopWidth,getComputedStyle(frame).borderLeftWidth);
+        equal(getComputedStyle(frame).borderTopWidth,getComputedStyle(frame).borderRightWidth);
+        equal(getComputedStyle(frame).borderTopWidth,getComputedStyle(frame).borderBottomWidth);
         trigger.click(); await settle();
         equal(getComputedStyle(frame).color,getComputedStyle(toolbar).color);
         equal(getComputedStyle(sw).borderTopWidth,'0px');
@@ -460,8 +464,9 @@ export function registerTests(test) {
         equal(buttons[0].getBoundingClientRect().width,0);
         equal(buttons[1].getBoundingClientRect().width,trigger.getBoundingClientRect().width);
         const collapsedClip=getComputedStyle(highlight).clipPath;
+        equal(/^inset\([^ ]+ [^ ]+ [^ ]+ calc\(100%/.test(collapsedClip),true);
         equal(collapsedClip!==markdownClip,true);
-        // The collapsed highlight retracts to the left edge of the outline.
+        // Markdown retracts to the right edge of the outline.
         equal(collapsedClip.includes('100%'),true);
         trigger.click(); await settle();
         equal(getComputedStyle(highlight).clipPath,markdownClip);
@@ -500,6 +505,13 @@ export function registerTests(test) {
         const bold=formatting.querySelector('button');
         const sw=f.field.modeSwitch;
         const frame=sw.querySelector('[data-markdown-mode-frame]');
+        const highlight=sw.querySelector('[data-markdown-mode-highlight]');
+        const assertEdge=(mode,collapsed=false)=>{
+            const clip=getComputedStyle(highlight).clipPath;
+            const insets=clip.split(' round ')[0].slice(6).match(/calc\([^)]*\)|[\d.]+(?:px|%)/g);
+            equal(insets[mode==='rich'?3:1],insets[0]);
+            if(collapsed) equal(insets[mode==='rich'?1:3].includes('100%'),true);
+        };
         const settle=async()=>{
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
             await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
@@ -527,6 +539,7 @@ export function registerTests(test) {
                 near(rect(toolbar).top,rect(f.field).top+1);
                 near(rect(f.field.editor.hidden?f.field.sourceEditor:f.field.editor).top,rect(toolbar).top);
                 equal(menu.hidden,true);
+                assertEdge(mode,true);
                 equal(actions.inert,true);
                 near(rect(toolbar).width,rect(trigger).width);
                 near(rect(toolbar).height,rect(trigger).height);
@@ -542,6 +555,7 @@ export function registerTests(test) {
                 trigger.click();
                 if (!reduced) {
                     await new Promise(resolve=>setTimeout(resolve,85));
+                    assertEdge(mode);
                     equal(rect(icon).left<closedIcon-1,true);
                     equal(rect(inactive).width>0,true);
                     equal(rect(chevron).left<closedChevron-1,true);
@@ -551,6 +565,7 @@ export function registerTests(test) {
                 await settle();
                 const openIcon=rect(icon).left,openChevron=rect(chevron).left;
                 equal(menu.hidden,false);
+                assertEdge(mode);
                 equal(actions.inert,false);
                 equal(rect(trigger).width<closedWidth,true);
                 near(rect(frame).width/rect(frame).height,406/128);
@@ -569,6 +584,7 @@ export function registerTests(test) {
                 trigger.click();
                 if (!reduced) {
                     await new Promise(resolve=>setTimeout(resolve,85));
+                    assertEdge(mode);
                     equal(rect(icon).left>openIcon+1,true);
                     equal(rect(chevron).left>openChevron+1,true);
                     equal(actions.inert,true);
@@ -576,6 +592,7 @@ export function registerTests(test) {
                     equal(hitRect(),target);
                 }
                 await settle();
+                assertEdge(mode,true);
                 near(rect(icon).left,closedIcon);
                 near(rect(chevron).left,closedChevron);
                 near(rect(inactive).width,0);

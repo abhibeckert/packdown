@@ -46,26 +46,9 @@ function boldIcon() {
 }
 
 function modeFrame() {
-    const ns = 'http://www.w3.org/2000/svg';
     const frame = document.createElement('span');
     frame.setAttribute('data-markdown-mode-frame','');
     frame.setAttribute('aria-hidden','true');
-    // Fixed-width caps preserve the original Mark's 15/5-unit outside and
-    // inside curves while the straight sides stretch with the sliding segments.
-    for (const [side, viewBox, d] of [
-        ['left','0 0 15 128','M15 0C6.71573 0 0 6.71573 0 15v98c0 8.28427 6.71573 15 15 15v-10c-2.7614 0-5-2.2386-5-5V15c0-2.7614 2.2386-5 5-5Z'],
-        ['right','0 0 15 128','M0 0c8.28427 0 15 6.71573 15 15v98c0 8.28427-6.71573 15-15 15v-10c2.7614 0 5-2.2386 5-5V15c0-2.7614-2.2386-5-5-5Z']
-    ]) {
-        const svg = document.createElementNS(ns,'svg');
-        svg.setAttribute('data-frame-cap',side);
-        svg.setAttribute('viewBox',viewBox);
-        svg.setAttribute('focusable','false');
-        const path = document.createElementNS(ns,'path');
-        path.setAttribute('fill','currentColor');
-        path.setAttribute('d',d);
-        svg.append(path);
-        frame.append(svg);
-    }
     return frame;
 }
 
@@ -137,9 +120,13 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-toolbar-row-height:calc(128 * var(--markdown-mark-unit) + .75rem);
                 --markdown-mark-height:calc(128 * var(--markdown-mark-unit));
                 --markdown-switch-gutter:.375rem;
-                --markdown-collapsed-width:calc(208 * var(--markdown-mark-unit) + 2 * var(--markdown-switch-gutter));
+                --markdown-mark-width:calc(208 * var(--markdown-mark-unit));
+                --markdown-segment-ink:calc(203 * var(--markdown-mark-unit));
+                --markdown-frame-stroke:calc(10 * var(--markdown-mark-unit));
+                --markdown-frame-radius:calc(15 * var(--markdown-mark-unit));
+                --markdown-collapsed-width:calc(var(--markdown-mark-width) + 2 * var(--markdown-switch-gutter));
                 --markdown-close-width:1.9rem;
-                --markdown-segment-width:calc(203 * var(--markdown-mark-unit) + var(--markdown-switch-gutter));
+                --markdown-segment-width:calc(var(--markdown-segment-ink) + var(--markdown-switch-gutter));
                 --markdown-format-width:calc(62.11 * var(--markdown-mark-unit) + 1.6rem);
                 --markdown-slide-duration:200ms;
                 --markdown-slide:var(--markdown-slide-duration) ease;
@@ -150,6 +137,16 @@ export class PackdownEditor extends HTMLElement {
                 background:var(--markdown-toolbar-surface);
                 color:var(--markdown-toolbar-color,ButtonText);
                 border-radius:0 max(0px,calc(var(--markdown-border-radius,2px) - 1px)) 0 5px;
+            }
+            /* Snap the outline and segment widths to the 2× physical pixel grid.
+               Keep the original vector glyphs and a fallback for older browsers. */
+            @supports (width:round(nearest,1px,.5px)) {
+                packdown-editor [data-markdown-toolbar] {
+                    --markdown-mark-width:round(nearest,calc(208 * var(--markdown-mark-unit)),.5px);
+                    --markdown-segment-ink:round(nearest,calc(203 * var(--markdown-mark-unit)),.5px);
+                    --markdown-frame-stroke:round(nearest,calc(10 * var(--markdown-mark-unit)),.5px);
+                    --markdown-frame-radius:round(nearest,calc(15 * var(--markdown-mark-unit)),.5px);
+                }
             }
             /* Native auto outlines can extend inside the frame. Leave room only
                while focused, so the resting toolbar sits flush with the border. */
@@ -254,7 +251,7 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-mode-highlight] {
                 position:absolute;inset:0;display:flex;pointer-events:none;z-index:1;
                 background:var(--markdown-toolbar-color,ButtonText);color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface));
-                --highlight-radius:calc(15 * var(--markdown-mark-unit));
+                --highlight-radius:var(--markdown-frame-radius);
                 clip-path:inset(var(--markdown-switch-gutter) 50% var(--markdown-switch-gutter) var(--markdown-switch-gutter)
                     round var(--highlight-radius) 0 0 var(--highlight-radius));
                 transition:clip-path var(--markdown-slide-duration) cubic-bezier(.22,.61,.36,1);
@@ -267,8 +264,14 @@ export class PackdownEditor extends HTMLElement {
                 /* The highlight retracts into the left outline, then
                    slides out of that edge when the toolbar expands. */
                 clip-path:inset(var(--markdown-switch-gutter)
-                    calc(100% - var(--markdown-switch-gutter) - 10 * var(--markdown-mark-unit))
+                    calc(100% - var(--markdown-switch-gutter))
                     var(--markdown-switch-gutter) var(--markdown-switch-gutter)
+                    round var(--highlight-radius));
+            }
+            packdown-editor [data-markdown-menu][hidden] [data-markdown-mode][value=markdown] [data-markdown-mode-highlight] {
+                /* Mirror the collapse origin for the right-hand mode. */
+                clip-path:inset(var(--markdown-switch-gutter) var(--markdown-switch-gutter)
+                    var(--markdown-switch-gutter) calc(100% - var(--markdown-switch-gutter))
                     round var(--highlight-radius));
             }
             /* Both half-dividers stay the outline colour as the highlight
@@ -276,7 +279,7 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-mode] > button::after {
                 content:"";position:absolute;pointer-events:none;z-index:2;
                 top:50%;transform:translateY(-50%);right:0;
-                width:calc(5 * var(--markdown-mark-unit));height:var(--markdown-mark-height);
+                width:calc(var(--markdown-frame-stroke) / 2);height:var(--markdown-mark-height);
                 background:var(--markdown-toolbar-color,ButtonText);
                 transition:width var(--markdown-slide);
             }
@@ -286,7 +289,7 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-mode-copy] > svg {
                 position:absolute;top:50%;transform:translateY(-50%);
                 left:var(--markdown-switch-gutter);
-                width:calc(208 * var(--markdown-mark-unit));
+                width:var(--markdown-mark-width);
                 height:var(--markdown-mark-height);
             }
             packdown-editor [data-markdown-mode] > button + button .packdown-switch-icon,
@@ -295,18 +298,9 @@ export class PackdownEditor extends HTMLElement {
                 position:absolute;left:var(--markdown-switch-gutter);right:var(--markdown-switch-gutter);
                 top:50%;transform:translateY(-50%);height:var(--markdown-mark-height);
                 pointer-events:none;z-index:2;color:var(--markdown-toolbar-color,ButtonText);
+                box-sizing:border-box;border:var(--markdown-frame-stroke) solid currentColor;
+                border-radius:var(--markdown-frame-radius);
             }
-            packdown-editor [data-markdown-mode-frame]::before {
-                content:"";position:absolute;inset:0 calc(15 * var(--markdown-mark-unit) - .5px);
-                background:linear-gradient(to bottom,currentColor 0 calc(10 * var(--markdown-mark-unit)),
-                    transparent calc(10 * var(--markdown-mark-unit)) calc(100% - 10 * var(--markdown-mark-unit)),
-                    currentColor calc(100% - 10 * var(--markdown-mark-unit)) 100%);
-            }
-            packdown-editor [data-markdown-mode-frame] > svg {
-                position:absolute;top:0;height:100%;width:calc(15 * var(--markdown-mark-unit));
-            }
-            packdown-editor [data-frame-cap=left] {left:0}
-            packdown-editor [data-frame-cap=right] {right:0}
             packdown-editor [data-markdown-floating] {
                 position:fixed;background:var(--markdown-floating-background,ButtonFace);color:var(--markdown-toolbar-color,ButtonText);
                 padding:.3rem;border:1px solid var(--markdown-floating-border,currentColor);border-radius:.5rem;z-index:3
