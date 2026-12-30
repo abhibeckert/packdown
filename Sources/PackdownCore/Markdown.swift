@@ -30,10 +30,11 @@ public enum MarkdownInline: Equatable, Sendable {
     indirect case link(destination: String, title: String?, label: [MarkdownInline])
     case image(destination: String, title: String?, alt: String, style: MarkdownStyle)
     case code(String, style: MarkdownStyle)
+    case footnoteReference(String, style: MarkdownStyle)
 
     public var style: MarkdownStyle {
         switch self {
-        case .text(_, let style), .hardBreak(let style), .softBreak(let style), .image(_, _, _, let style), .code(_, let style): style
+        case .text(_, let style), .hardBreak(let style), .softBreak(let style), .image(_, _, _, let style), .code(_, let style), .footnoteReference(_, let style): style
         case .link(_, _, let label): label.dropFirst().reduce(label.first?.style ?? []) { $0.intersection($1.style) }
         }
     }
@@ -42,6 +43,7 @@ public enum MarkdownInline: Equatable, Sendable {
         switch self {
         case .text(let text, let formats): .text(text, style: formats.subtracting(style))
         case .code(let text, let formats): .code(text, style: formats.subtracting(style))
+        case .footnoteReference(let label, let formats): .footnoteReference(label, style: formats.subtracting(style))
         case .hardBreak(let formats): .hardBreak(style: formats.subtracting(style))
         case .softBreak(let formats): .softBreak(style: formats.subtracting(style))
         case .link(let destination, let title, let label):
@@ -132,6 +134,7 @@ public struct MarkdownBlock: Equatable, Sendable {
         case thematicBreak
         case codeBlock(language: String?, text: String)
         case table(MarkdownTable)
+        case footnoteDefinition(label: String, body: String, source: String)
     }
 
     public let kind: Kind
@@ -216,6 +219,7 @@ public struct MarkdownDocument: Equatable, Sendable {
                 .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
         }
         if case .thematicBreak = block.kind { return "---" }
+        if case .footnoteDefinition(_, _, let source) = block.kind { return source }
         if case .codeBlock(let language, let text) = block.kind { return MarkdownCode.fencedMarkdown(text, language: language) }
         if case .table(let table) = block.kind {
             func row(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
@@ -236,7 +240,7 @@ public struct MarkdownDocument: Equatable, Sendable {
         switch block.kind {
         case .paragraph:
             return protectBlockSyntax(result)
-        case .list, .blockquote, .thematicBreak, .codeBlock, .table:
+        case .list, .blockquote, .thematicBreak, .codeBlock, .table, .footnoteDefinition:
             return "" // handled above
         case .heading(let level):
             if level <= 2, result.contains("\n") {
@@ -271,6 +275,8 @@ public struct MarkdownDocument: Equatable, Sendable {
                 result += escapeMarkdown(value, protectURLs: !insideLink, escapePipes: insideTable)
             case .code(let text, _):
                 result += MarkdownCode.inlineMarkdown(text)
+            case .footnoteReference(let label, _):
+                result += "[^" + label + "]"
             case .hardBreak:
                 result += "  \n"
             case .softBreak:

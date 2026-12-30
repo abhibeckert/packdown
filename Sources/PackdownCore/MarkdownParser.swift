@@ -17,6 +17,9 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginLink(destination: String, title: String?), endLink
         case automaticLink(String)
         case inlineCode(String)
+        /// An unresolved reference and a standalone top-level definition.
+        case footnoteReference(label: String)
+        case footnoteDefinition(label: String, body: String)
         case beginCodeBlock(language: String?), codeText(String), endCodeBlock
         case beginTable(header: Bool, alignments: [MarkdownTableAlignment]), endTable
         case beginTableRow, endTableRow, beginTableCell, endTableCell
@@ -82,6 +85,7 @@ public enum MarkdownParser {
             switch event.kind {
             case .text(let text), .automaticLink(let text), .inlineCode(let text): result += text
             case .image(_, _, let alt, _): result += alt
+            case .footnoteReference(let label): result += "[^" + label + "]"
             case .hardBreak, .softBreak: result += " "
             default: break
             }
@@ -387,6 +391,7 @@ public enum MarkdownParser {
             guard nonblank(position), underline(start) == nil, atxOpening(position) == nil,
                   quoteOpening(position) == nil, thematicBreak(position) == nil, fenceOpening(position) == nil,
                   MarkdownTableSyntax.row(source, at: position) == nil else { return false }
+            if containers.isEmpty, MarkdownFootnoteSyntax.opening(source, at: position) != nil { return false }
             if let marker = listMarker(position, column: prefix.column), marker.indent <= prefix.column + 3 {
                 let inList = containers.contains { !$0.isQuote }
                 if inList || (!marker.empty && (!marker.ordered || marker.start == 1)) { return false }
@@ -569,6 +574,10 @@ public enum MarkdownParser {
                     prior = nil
                     continue
                 }
+                if link == nil, char == "[", let ref = MarkdownFootnoteSyntax.reference(source, at: p, limit: limit) {
+                    events[p] = (.footnoteReference(label: ref.label), ref.finish)
+                    p = ref.finish; prior = "]"; continue
+                }
                 if link == nil,
                    ((char == "<" && next < limit && LinkSyntax.httpPrefix(source, at: next, limit: limit)) ||
                     ((char == "h" || char == "H") && LinkSyntax.boundary(prior) && LinkSyntax.httpPrefix(source, at: p, limit: limit))),
@@ -686,6 +695,12 @@ public enum MarkdownParser {
                     if index < end, isNewline(source[index]) { index = after(index) }
                     continue
                 }
+                if containers.isEmpty, let opening = MarkdownFootnoteSyntax.opening(source, at: index) {
+                    let note = MarkdownFootnoteSyntax.definition(source, opening: opening)
+                    guard emit(.footnoteDefinition(label: note.label, body: note.body), index, note.end) else { return false }
+                    index = note.following
+                    continue
+                }
                 let opening = taskParagraph ? nil : atxOpening(index)
                 if opening == nil, !taskParagraph, let fence = fenceOpening(index) {
                     guard let following = scanFence(fence, at: index) else { return false }
@@ -779,6 +794,15 @@ public enum MarkdownParser {
                 }
             }
 
+            // A bare footnote reference is already resolved syntactically.
+            // No need to scan the rest of the paragraph or document to emit it.
+            if inlinePlan == nil, char == "[", let ref = MarkdownFootnoteSyntax.reference(source, at: index, limit: limit),
+               LinkSyntax.inline(source, at: index, limit: limit) == nil {
+                appendSpaces(until: index)
+                guard flush(index), emit(.footnoteReference(label: ref.label), index, ref.finish) else { return false }
+                textStart = ref.finish; previous = "]"; index = ref.finish
+                continue
+            }
             if inlinePlan == nil, (
                 ((char == "*" || char == "_" || char == "~") && previous != char) ||
                 char == "`" || char == "[" || (char == "!" && next < limit && source[next] == "[") ||
@@ -900,6 +924,10 @@ enum MarkdownDocumentBuilder {
                 code = nil
             case .inlineCode(let value):
                 flush(); inlines.append(.code(value, style: formats.style))
+            case .footnoteReference(let label):
+                flush(); inlines.append(.footnoteReference(label, style: formats.style))
+            case .footnoteDefinition(let label, let body):
+                append(MarkdownBlock([], kind: .footnoteDefinition(label: label, body: body, source: String(source[event.range]))))
             case .image(let destination, let title, let alt, _):
                 flush()
                 inlines.append(.image(destination: destination, title: title, alt: alt, style: formats.style))

@@ -85,6 +85,43 @@ function automaticLink(chars,start,before,counts){
     return safeURL(url)?{url,finish:p+(angled?1:0)}:null;
 }
 
+function footnoteReference(chars,start,limit=chars.length){
+    if(chars[start]!=='['||chars[start+1]!=='^')return null;
+    let p=start+2;
+    while(p<limit&&chars[p]!==']'){
+        if(p-start>129||whitespace(chars[p])||['[','\\'].includes(chars[p]))return null;
+        p++;
+    }
+    return p>start+2&&p<limit?{label:chars.slice(start+2,p).join(''),finish:p+1}:null;
+}
+function footnoteOpening(line){
+    if(!/^ {0,3}\[\^/.test(line))return null;
+    const chars=graphemes(line),start=chars.findIndex(c=>c!==' '),ref=footnoteReference(chars,start);
+    if(!ref||chars[ref.finish]!==':')return null;
+    return {label:ref.label,body:chars.slice(ref.finish+1).join('').replace(/^[ \t]+/,'')};
+}
+const refID=(number,occurrence)=>'packdown-fnref-'+number+(occurrence===1?'':'-'+occurrence);
+function renderFootnoteReference(label,notes,plain){
+    if(plain)return '[^'+label+']';
+    const key=label.toLowerCase();
+    if(notes)notes.hasReferences=true;
+    if(!notes?.resolving||!notes.definitions.has(key))return escapeHTML('[^'+label+']');
+    if(!notes.references.has(key))notes.references.set(key,{number:notes.references.size+1,count:0});
+    const ref=notes.references.get(key),id=refID(ref.number,++ref.count);
+    return '<sup id="'+id+'"><a href="#packdown-fn-'+ref.number+'" role="doc-noteref">'+ref.number+'</a></sup>';
+}
+function finishFootnotes(html,notes){
+    if(!notes.references.size)return html;
+    html+=(html?'\n':'')+'<section class="footnotes" role="doc-endnotes">\n<ol>\n';
+    for(const [key,{number,count}] of notes.references){
+        const body=renderDocument(notes.definitions.get(key),{definitions:new Map}),links=[];
+        for(let i=1;i<=count;i++)links.push('<a href="#'+refID(number,i)+'" role="doc-backlink" aria-label="Back to reference '+number+(i===1?'':'.'+i)+'">↩</a>');
+        const back=links.join(' ');
+        html+='<li id="packdown-fn-'+number+'">\n'+(body.endsWith('</p>')?body.slice(0,-4)+' '+back+'</p>\n':(body?body+'\n':'')+'<p>'+back+'</p>\n')+'</li>\n';
+    }
+    return html+'</ol>\n</section>';
+}
+
 function inlineCode(chars,start,limit) {
     let p=start;
     while(p<limit&&chars[p]==='\x60')p++;
@@ -154,7 +191,7 @@ function renderCode(code){
     return html+'</code></pre>';
 }
 
-function renderBlock(source, level = 0, plain = false) {
+function renderBlock(source, level = 0, plain = false, notes) {
     const tag = level ? "h" + level : "p";
     const chars = graphemes(source);
     const n = chars.length;
@@ -190,6 +227,10 @@ function renderBlock(source, level = 0, plain = false) {
             if(m){
                 events.set(p,['link',m.url,m.title,m.labelStart-p]);link={...m,floor:pending.length};p=m.labelStart;continue;
             }
+        }
+        if(!link&&char==='['){
+            const ref=footnoteReference(chars,p);
+            if(ref){events.set(p,['footnote',ref.label,ref.finish-p]);p=ref.finish;continue;}
         }
         if(!link&&['<','h','H'].includes(char)){
             const m=automaticLink(chars,p,chars[p-1],counts);
@@ -251,7 +292,7 @@ function renderBlock(source, level = 0, plain = false) {
         if (events.has(i)) {
             flush();
             const [style, delta, length, extra, alt] = events.get(i);
-            if(style==='code'){syncStyles();html+=plain?delta:'<code>'+escapeHTML(delta)+'</code>';i+=length;}else if(style==='image'){
+            if(style==='footnote'){syncStyles();html+=renderFootnoteReference(delta,notes,plain);i+=length;}else if(style==='code'){syncStyles();html+=plain?delta:'<code>'+escapeHTML(delta)+'</code>';i+=length;}else if(style==='image'){
                 syncStyles();html+=plain?alt:'<img src="'+escapeHTML(delta)+'" alt="'+escapeHTML(alt)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;
             }else if(typeof style==='string'){
                 while(nesting.length)html+='</'+tags[nesting.pop()]+'>';
@@ -303,7 +344,7 @@ function tableSeparator(cells){
     if(!cells||!cells.every(c=>/^:?-{3,}:?$/.test(c)))return null;
     return cells.map(c=>c.startsWith(':')?c.endsWith(':')?'center':'left':c.endsWith(':')?'right':'');
 }
-function renderTable(rows,header,alignments){
+function renderTable(rows,header,alignments,notes){
     let html='<table>\n';
     rows.forEach((row,i)=>{
         if(i===0)html+=header?'<thead>\n':'<tbody>\n';
@@ -312,7 +353,7 @@ function renderTable(rows,header,alignments){
         html+='<tr>\n';
         for(let j=0;j<Math.max(row.length,alignments.length);j++){
             const align=alignments[j];
-            html+='<'+tag+(align?' style="text-align:'+align+'"':'')+'>'+renderBlock(row[j]??'').slice(3,-4)+'</'+tag+'>\n';
+            html+='<'+tag+(align?' style="text-align:'+align+'"':'')+'>'+renderBlock(row[j]??'',0,false,notes).slice(3,-4)+'</'+tag+'>\n';
         }
         html+='</tr>\n';
     });
@@ -350,8 +391,7 @@ const quote = line => {
 const rule = line => /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
 const nonblank = line => /[^ \t]/.test(line);
 
-export function renderMarkdown(source) {
-    if (typeof source !== 'string') throw new TypeError('Markdown must be a string.');
+function renderDocument(source,notes) {
     const output = [], lists = [];
     let lines = [], blank = false, taskParagraph = false, code=null;
     const top = () => lists.at(-1);
@@ -359,7 +399,7 @@ export function renderMarkdown(source) {
     const flush = (level = 0) => {
         if (lines.length) {
             const text = lines.join('\n');
-            append(renderBlock(level ? text.replace(/^[ \t]+|[ \t]+$/g, '') : text, level),!level);
+            append(renderBlock(level ? text.replace(/^[ \t]+|[ \t]+$/g, '') : text, level,false,notes),!level);
             lines = [];
         }
     };
@@ -454,12 +494,23 @@ export function renderMarkdown(source) {
             if(underline&&!taskParagraph){flush(underline[1][0]==='='?1:2);continue;}
             const m=markerAt(adjusted,column);
             const interrupts=m&&m.indent<=column+3&&(lists.some(f=>!f.quote)||(!m.empty&&(!m.ordered||m.start===1)));
-            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!fenceOpening(adjusted)&&!tableRow(adjusted)&&!interrupts){lines.push(adjusted);continue;}
+            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!fenceOpening(adjusted)&&!tableRow(adjusted)&&!(lists.length===0&&footnoteOpening(adjusted))&&!interrupts){lines.push(adjusted);continue;}
             flush();
         }
         taskParagraph=false;
         const [line,empty]=startBlock(raw);
         if(empty)continue;
+        const definition=lists.length===0&&footnoteOpening(line);
+        if(definition){
+            let body=definition.body,blanks=0;
+            for(let j=index+1;j<physical.length;j++){
+                const [indent,columns]=indentation(physical[j],0,4);
+                if(columns<4){if(!nonblank(physical[j])){blanks++;continue;}break;}
+                body+='\n'.repeat(blanks+1)+physical[j].slice(indent);blanks=0;index=j;
+            }
+            const key=definition.label.toLowerCase();if(!notes.definitions.has(key))notes.definitions.set(key,body);
+            continue;
+        }
         if(!taskParagraph&&(code=fenceOpening(line)))continue;
         if(!taskParagraph&&rule(line)){append('<hr>');continue;}
         const heading=taskParagraph?null:atx(line);
@@ -475,13 +526,22 @@ export function renderMarkdown(source) {
             if(leading&&second&&leading.length===second.length){alignments=leading;rows=[];}
             else if(following&&following.length===row.length){header=true;alignments=following;index++;second=next();}
             while(second){rows.push(second);index++;second=next();}
-            append(renderTable(rows,header,alignments));continue;
+            append(renderTable(rows,header,alignments,notes));continue;
         }
-        if(heading)append(renderBlock(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''),heading[1].length));
+        if(heading)append(renderBlock(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''),heading[1].length,false,notes));
         else lines.push(line);
     }
     if(code)append(renderCode(code));
     flush();
     while(top())closeContainer();
     return output.map(([html])=>html).join('\n');
+}
+
+export function renderMarkdown(source) {
+    if(typeof source!=='string')throw new TypeError('Markdown must be a string.');
+    const notes={definitions:new Map};
+    const first=renderDocument(source,notes);
+    if(!notes.hasReferences||!notes.definitions.size)return first;
+    notes.resolving=true;notes.references=new Map;
+    return finishFootnotes(renderDocument(source,notes),notes);
 }

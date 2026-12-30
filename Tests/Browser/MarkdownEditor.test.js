@@ -146,6 +146,38 @@ export function registerTests(test) {
         equal(f.output.value,'| One! | Two |');
         document.execCommand('undo',false,'');equal(f.output.value,'| One | Two |');
     });
+    test('Footnotes are hidden in rich text but preserved exactly through unrelated edits and mode switches',async context=>{
+        const source='Text[^n].\n\n[^n]: First **note**.\n    Second line with "quotes" & <script>.';
+        const f=prototype(source);context.mount(f.field);await f.mount();
+        const editor=f.root.querySelector('[data-markdown-editor]'),output=f.root.querySelector('[data-markdown-output]');
+        const marker=editor.querySelector('[data-packdown-footnote-reference]');
+        const definition=editor.querySelector('[data-packdown-footnote-definition]');
+        equal(marker.hidden,true);equal(definition.hidden,true);equal(editor.querySelector('section.footnotes'),null);
+        equal(output.value,source);
+        editor.focus();select(editor.querySelector('p').firstChild,2);insert('x');
+        equal(output.value,'Texxt[^n].\n\n[^n]: First **note**.\n    Second line with "quotes" & <script>.');
+        const switcher=f.root.querySelector('[data-markdown-mode]');switcher.querySelector('button[value=markdown]').click();
+        const area=f.root.querySelector('[data-markdown-source]');equal(area.value,output.value);
+        area.value=area.value.replace('First **note**.','Updated **note**.');
+        area.dispatchEvent(new Event('input',{bubbles:true}));
+        switcher.querySelector('button[value=rich]').click();
+        equal(editor.querySelector('[data-packdown-footnote-reference]').hidden,true);
+        equal(editor.querySelector('[data-packdown-footnote-definition]').getAttribute('data-packdown-footnote-definition'),'[^n]: Updated **note**.\n    Second line with "quotes" & <script>.');
+        equal(output.value,'Texxt[^n].\n\n[^n]: Updated **note**.\n    Second line with "quotes" & <script>.');
+    });
+    test('Removing a hidden definition during a rich-text edit does not delete its Markdown source',async context=>{
+        const source='Keep[^n].\n\nFirst.\n\n[^n]: Hidden **note**.\n\nLast.';
+        const f=await fixture(context,source);
+        f.editor.focus();
+        // Native selection replacement may consume invisible nodes between blocks.
+        f.editor.querySelector('[data-packdown-footnote-definition]').remove();
+        f.editor.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.output.value,source);
+        select(f.editor.querySelector('p').firstChild,4);insert('!');
+        equal(f.output.value.includes('[^n]: Hidden **note**.'),true);
+        equal(f.output.value.split('[^n]: Hidden **note**.').length,2);
+        equal(f.output.value.includes('Keep![^n].'),true);
+    });
     test('italic, bold italic, and strikethrough use only the attached toolbar', async context => {
         const f = await fixture(context,'Plain *italic* ***both*** ~~strike~~');
         const button = action => f.root.querySelector('[data-markdown-action='+action+']');

@@ -27,12 +27,13 @@ support editing and round trips where appropriate.
 - [x] Images with alt text and safe URLs.
 - [x] Inline and fenced code, optional language identifiers, basic string/number highlighting for blocks, indentation-preserving wraps and exact clipboard text.
 - [x] Tables with optional headers and column alignment.
-- [ ] Footnotes.
+- [x] Footnotes in both renderers. Initially omit them from rich-text editing and preserve their source; edit them in Markdown mode.
 - [ ] Opt-in, safe static SVG and whitelisted HTML embeds. Default to an empty allowlist; explicitly validate elements, attributes and values.
 
 ## Editor
 
 - [ ] Image uploads and resizing (future; URL-only editing for now).
+- [ ] Rich-text footnote editing (future).
 - [ ] Configurable formatting toolbar and heading levels.
 - [ ] Extend the shared indent/outdent actions to other block types as they are added.
 - [ ] Contextual selection toolbar with inline or whole-line/block actions (deferred; use the attached toolbar for now).

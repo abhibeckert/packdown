@@ -18,7 +18,9 @@ import PackdownCore
         root.packdownOriginalMarkdown = .string(JSString(source))
         root.packdownOriginalHTML = .string(JSString(html))
         output.value = .string(JSString(source))
-        editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : editableHTML(html)))
+        let editorHTML = source.utf8.contains(94) ? MarkdownHTMLRenderer.renderForEditing(source) : html
+        editor.innerHTML = .string(JSString(editorHTML.isEmpty ? "<p><br></p>" : editableHTML(editorHTML)))
+        root.packdownOriginalFootnoteCount = .number(editor.querySelectorAll?("[data-packdown-footnote-definition]").object?.length.number ?? 0)
         _ = root.packdownPrepareCode?()
         _ = root.packdownPrepareTables?()
         if let items = editor.querySelectorAll?("li:empty, li:has(> input[data-packdown-task]:only-child)").object {
@@ -642,7 +644,7 @@ import PackdownCore
     private static func sync(_ root: JSObject) {
         guard let editor = element(root, "[data-markdown-editor]"),
               let output = element(root, "[data-markdown-output]") else { return }
-        let doc = documentFromEditor(editor)
+        let doc = documentFromEditor(editor, root: root)
         // Preserve untouched input even when formatting is toggled at a
         // collapsed caret or the native browser changes equivalent markup.
         let markdown = doc.html == root.packdownOriginalHTML.string
@@ -655,9 +657,27 @@ import PackdownCore
         }
     }
 
-    private static func documentFromEditor(_ editor: JSObject) -> MarkdownDocument {
+    private static func documentFromEditor(_ editor: JSObject, root: JSObject) -> MarkdownDocument {
         var blocks = readBlocks(editor, style: [])
         if blocks.count == 1 && blocks[0].kind == .paragraph && blocks[0].inlines.isEmpty { blocks.removeAll() }
+        let expected = Int(root.packdownOriginalFootnoteCount.number ?? 0)
+        if expected > 0 {
+            var remaining: [String: Int] = [:]
+            var count = 0
+            for block in blocks {
+                if case .footnoteDefinition(_, _, let raw) = block.kind { remaining[raw, default: 0] += 1; count += 1 }
+            }
+            // Native selection replacement can remove a hidden definition.
+            // Definitions remain Markdown-only until dedicated editing exists.
+            if count < expected, let source = root.packdownOriginalMarkdown.string {
+                for block in MarkdownParser.parse(source).blocks {
+                    if case .footnoteDefinition(_, _, let raw) = block.kind {
+                        if remaining[raw, default: 0] > 0 { remaining[raw, default: 0] -= 1 }
+                        else { blocks.append(block) }
+                    }
+                }
+            }
+        }
         return MarkdownDocument(blocks: blocks)
     }
 
@@ -717,6 +737,20 @@ import PackdownCore
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
             if tag == "BR" { current.append(.hardBreak(style: style)); return }
+            if let raw = node.getAttribute?("data-packdown-footnote-definition").string {
+                // Do not turn a definition into list/quote content if a native
+                // block command moves its opaque marker into a container.
+                guard parent.hasAttribute?("data-markdown-editor").boolean == true else { return }
+                flush()
+                if let block = MarkdownParser.parse(raw).blocks.first, case .footnoteDefinition = block.kind {
+                    blocks.append(block)
+                }
+                return
+            }
+            if let label = node.getAttribute?("data-packdown-footnote-reference").string {
+                current.append(.footnoteReference(label, style: style))
+                return
+            }
             if tag == "P", (node.hasAttribute?("data-packdown-code-exit").boolean == true || node.hasAttribute?("data-packdown-table-exit").boolean == true),
                node.textContent.string?.isEmpty == true, node.querySelector?("img,hr,ul,ol,pre,blockquote,table").object == nil { return }
             if tag == "TABLE" {

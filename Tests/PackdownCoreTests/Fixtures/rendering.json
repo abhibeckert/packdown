@@ -1714,5 +1714,65 @@
     "name" : "A literal pipe is prose",
     "markdown" : "A | B\n| Only one pipe\n\\| escaped |",
     "html" : "<p>A | B | Only one pipe | escaped |</p>"
+  },
+  {
+    "html" : "<p>A note<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>A <strong>bold</strong> footnote. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "A note[^n].\n\n[^n]: A **bold** footnote.",
+    "name" : "Footnote after reference"
+  },
+  {
+    "html" : "<p>A note<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>Earlier definition. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "[^n]: Earlier definition.\n\nA note[^n].",
+    "name" : "Footnote before reference"
+  },
+  {
+    "html" : "<p>First<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>, again<sup id=\"packdown-fnref-1-2\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>, second<sup id=\"packdown-fnref-2\"><a href=\"#packdown-fn-2\" role=\"doc-noteref\">2</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>B <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a> <a href=\"#packdown-fnref-1-2\" role=\"doc-backlink\" aria-label=\"Back to reference 1.2\">↩</a></p>\n</li>\n<li id=\"packdown-fn-2\">\n<p>A <a href=\"#packdown-fnref-2\" role=\"doc-backlink\" aria-label=\"Back to reference 2\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "First[^b], again[^B], second[^a].\n\n[^a]: A\n[^b]: B",
+    "name" : "Footnote numbering by first reference with repeated backlinks"
+  },
+  {
+    "html" : "<p>Text<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<p>After.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>First line. continued.</p>\n<p>Another <strong>paragraph</strong>. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "Text[^n].\n[^n]: First line.\n    continued.\n\n    Another **paragraph**.\n\nAfter.",
+    "name" : "Multiline footnote includes paragraphs"
+  },
+  {
+    "html" : "<p>A [^missing] reference.</p>",
+    "markdown" : "A [^missing] reference.",
+    "name" : "Undefined footnote stays literal"
+  },
+  {
+    "html" : "<p>A paragraph.</p>",
+    "markdown" : "A paragraph.\n\n[^unused]: Not referenced.",
+    "name" : "Unused footnote definitions are not displayed"
+  },
+  {
+    "html" : "<p>Note<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>First. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "[^A]: First.\n[^a]: Duplicate.\n\nNote[^a].",
+    "name" : "First case-insensitive definition wins"
+  },
+  {
+    "html" : "<p><code>[^n]</code> [^n] <a href=\"/link\">^n</a> <sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>Note <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "`[^n]` \\[^n] [^n](/link) [^n].\n\n[^n]: Note",
+    "name" : "Footnotes respect escapes, code, and link syntax"
+  },
+  {
+    "html" : "<p>A[^n].</p>\n<pre><code><span class=\"packdown-code-line\">[^n]: not a definition\n</span></code></pre>",
+    "markdown" : "A[^n].\n\n```\n[^n]: not a definition\n```",
+    "name" : "Footnote definition in a fenced block remains literal"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>Apples<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup></td>\n<td>3</td>\n</tr>\n</tbody>\n</table>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>Fresh fruit. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "| Apples[^a] | 3 |\n\n[^a]: Fresh fruit.",
+    "name" : "Footnote in a headerless table"
+  },
+  {
+    "html" : "<p>X<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>&lt;script&gt; &amp; [unsafe](javascript:foo) <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "X[^a\"<].\n\n[^a\"<]: <script> & [unsafe](javascript:foo)",
+    "name" : "Footnote labels do not become HTML attribute values"
+  },
+  {
+    "html" : "<p>A<sup id=\"packdown-fnref-1\"><a href=\"#packdown-fn-1\" role=\"doc-noteref\">1</a></sup>.</p>\n<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n<li id=\"packdown-fn-1\">\n<p>Line one. Line two. <a href=\"#packdown-fnref-1\" role=\"doc-backlink\" aria-label=\"Back to reference 1\">↩</a></p>\n</li>\n</ol>\n</section>",
+    "markdown" : "A[^z].\r\n\r\n[^z]: Line one.\r\n\tLine two.",
+    "name" : "Footnote with CRLF and tab continuation"
   }
 ]

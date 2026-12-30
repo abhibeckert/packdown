@@ -279,3 +279,34 @@ private struct MeasuredSource: Collection {
         return true
     }
 }
+
+
+@Test func footnoteReferenceIsUnresolvedAndCanStopBeforeDefinition() {
+    let source = "Intro[^note] " + String(repeating: "long text ", count: 100_000) + "\n\n[^note]: Definition."
+    let reads=Reads()
+    var found=false
+    let completed=MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { event in
+        if case .footnoteReference(let label) = event.kind {
+            #expect(label == "note")
+            #expect(String(source[event.range]) == "[^note]")
+            found=true
+            return false
+        }
+        return true
+    }
+    #expect(found && !completed)
+    #expect(reads.count < 100)
+}
+
+@Test func footnoteDefinitionIsALocalSyntaxEvent() {
+    let prefix = "[^note]: First.\r\n    Second.\r\n\r\n    Third."
+    let source = prefix + "\r\n\r\n" + String(repeating: "tail ", count: 100_000)
+    let reads=Reads()
+    let completed=MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { event in
+        #expect(event.kind == .footnoteDefinition(label: "note", body: "First.\nSecond.\n\nThird."))
+        #expect(String(source[event.range]) == prefix)
+        return false
+    }
+    #expect(!completed)
+    #expect(reads.count < 150)
+}

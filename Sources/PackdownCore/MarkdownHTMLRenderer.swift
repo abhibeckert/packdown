@@ -2,7 +2,21 @@
 /// render an edited document using the same HTML writer.
 public enum MarkdownHTMLRenderer {
     public static func render(_ source: String) -> String {
-        var writer = Writer()
+        let first = stream(source, writer: Writer())
+        guard first.hasReferences, !first.definitions.isEmpty else { return first.output }
+        // A second consumer pass is needed only for documents containing both
+        // references and definitions. The syntax parser itself is still local.
+        return stream(source, writer: Writer(definitions: first.definitions, resolving: true)).finished()
+    }
+
+    /// Editor-only HTML keeps footnotes as opaque, hidden source markers.
+    /// Do not expose this representation to a document's ordinary renderer.
+    public static func renderForEditing(_ source: String) -> String {
+        stream(source, writer: Writer(editing: true)).output
+    }
+
+    private static func stream(_ source: String, writer initial: Writer) -> Writer {
+        var writer = initial
         var formats = ActiveFormats()
         MarkdownParser.stream(source) { event in
             switch event.kind {
@@ -29,6 +43,9 @@ public enum MarkdownHTMLRenderer {
             case .codeText(let value): writer.appendCode(value)
             case .endCodeBlock: writer.endCode()
             case .inlineCode(let value): writer.append(.code(value, style: formats.style))
+            case .footnoteReference(let label): writer.append(.footnoteReference(label, style: formats.style))
+            case .footnoteDefinition(let label, let body):
+                writer.defineFootnote(label: label, body: body, source: String(source[event.range]))
             case .image(let destination, let title, let alt, _):
                 writer.append(.image(destination: destination, title: title, alt: alt, style: formats.style))
             case .automaticLink(let url):
@@ -39,13 +56,16 @@ public enum MarkdownHTMLRenderer {
             }
             return true
         }
-        return writer.output
+        return writer
     }
 
     public static func render(_ document: MarkdownDocument) -> String {
         var writer = Writer()
         for block in document.blocks { writer.render(block) }
-        return writer.output
+        guard writer.hasReferences, !writer.definitions.isEmpty else { return writer.output }
+        writer = Writer(definitions: writer.definitions, resolving: true)
+        for block in document.blocks { writer.render(block) }
+        return writer.finished()
     }
 
     private struct RenderedBlock {
@@ -67,12 +87,85 @@ public enum MarkdownHTMLRenderer {
     }
 
     private struct Writer {
+        var definitions: [String: String] = [:]
+        var resolving = false
+        var editing = false
+        var hasReferences = false
+        private var noteOrder: [String] = []
+        private var numbers: [String: Int] = [:]
+        private var counts: [String: Int] = [:]
         var output = ""
         var content = ""
         var nesting = InlineNesting()
         var code: (language: String?, text: String)?
         var table: (header: Bool, alignments: [MarkdownTableAlignment], html: String, row: Int, column: Int)?
         var lists: [ListFrame] = []
+
+        init(definitions: [String: String] = [:], resolving: Bool = false, editing: Bool = false) {
+            self.definitions = definitions
+            self.resolving = resolving
+            self.editing = editing
+        }
+
+        mutating func defineFootnote(label: String, body: String, source: String) {
+            let key = label.lowercased()
+            if definitions[key] == nil { definitions[key] = body }
+            if editing {
+                // Encode line endings as character references so HTML parsing
+                // and the editor's whitespace normalization cannot change them.
+                let raw = Self.escaped(source).unicodeScalars.map { scalar in
+                    scalar.value == 10 ? "&#10;" : scalar.value == 13 ? "&#13;" : String(scalar)
+                }.joined()
+                addBlock(RenderedBlock(html: "<div hidden contenteditable=\"false\" data-packdown-footnote-definition=\"" + raw + "\"></div>", paragraph: false))
+            }
+        }
+
+        mutating func footnote(_ label: String) {
+            hasReferences = true
+            if editing {
+                content += "<span hidden contenteditable=\"false\" data-packdown-footnote-reference=\"" + Self.escaped(label) + "\"></span>"
+                return
+            }
+            let key = label.lowercased()
+            guard resolving, definitions[key] != nil else {
+                content += Self.escaped("[^" + label + "]")
+                return
+            }
+            let number: Int
+            if let known = numbers[key] { number = known }
+            else { noteOrder.append(key); number = noteOrder.count; numbers[key] = number }
+            let occurrence = counts[key, default: 0] + 1
+            counts[key] = occurrence
+            content += "<sup id=\"" + Self.referenceID(number, occurrence) + "\"><a href=\"#packdown-fn-\(number)\" role=\"doc-noteref\">\(number)</a></sup>"
+        }
+
+        static func referenceID(_ number: Int, _ occurrence: Int) -> String {
+            "packdown-fnref-\(number)" + (occurrence == 1 ? "" : "-\(occurrence)")
+        }
+
+        func finished() -> String {
+            guard !noteOrder.isEmpty else { return output }
+            var html = output + (output.isEmpty ? "" : "\n") + "<section class=\"footnotes\" role=\"doc-endnotes\">\n<ol>\n"
+            for (index, key) in noteOrder.enumerated() {
+                let number = index + 1
+                let body = MarkdownHTMLRenderer.stream(definitions[key] ?? "", writer: Writer()).output
+                var backlinks = ""
+                for occurrence in 1...(counts[key] ?? 1) {
+                    if !backlinks.isEmpty { backlinks += " " }
+                    backlinks += "<a href=\"#" + Self.referenceID(number, occurrence) + "\" role=\"doc-backlink\" aria-label=\"Back to reference \(number)" +
+                        (occurrence == 1 ? "" : ".\(occurrence)") + "\">↩</a>"
+                }
+                html += "<li id=\"packdown-fn-\(number)\">\n"
+                if body.hasSuffix("</p>") {
+                    html += String(body.dropLast(4)) + " " + backlinks + "</p>\n"
+                } else {
+                    if !body.isEmpty { html += body + "\n" }
+                    html += "<p>" + backlinks + "</p>\n"
+                }
+                html += "</li>\n"
+            }
+            return html + "</ol>\n</section>"
+        }
 
         mutating func render(_ block: MarkdownBlock) {
             if case .list(let list) = block.kind {
@@ -97,6 +190,8 @@ public enum MarkdownHTMLRenderer {
                     endTableRow()
                 }
                 endTable()
+            } else if case .footnoteDefinition(let label, let body, let source) = block.kind {
+                defineFootnote(label: label, body: body, source: source)
             } else if case .codeBlock(let language, let text) = block.kind {
                 addBlock(RenderedBlock(html: Self.renderCode(text, language: language), paragraph: false))
             } else {
@@ -247,7 +342,7 @@ public enum MarkdownHTMLRenderer {
                 content = String(content.drop(while: { $0 == " " || $0 == "\t" }).reversed()
                     .drop(while: { $0 == " " || $0 == "\t" }).reversed())
                 addBlock(RenderedBlock(html: "<" + tag + ">" + content + "</" + tag + ">", paragraph: false))
-            case .list, .blockquote, .thematicBreak, .codeBlock, .table: break
+            case .list, .blockquote, .thematicBreak, .codeBlock, .table, .footnoteDefinition: break
             }
             content = ""
         }
@@ -320,6 +415,7 @@ public enum MarkdownHTMLRenderer {
                     content += ">"
                 } else { Self.appendEscaped(alt, to: &content) }
             case .code(let value, _): content += "<code>" + Self.escaped(value) + "</code>"
+            case .footnoteReference(let label, _): footnote(label)
             case .hardBreak: content += "<br>"
             case .softBreak: content += " "
             }

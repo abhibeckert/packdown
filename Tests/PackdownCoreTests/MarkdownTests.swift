@@ -219,3 +219,18 @@ import Testing
     #expect(table.rows.count == 2)
     #expect(table.alignments == [.none, .none])
 }
+
+
+@Test func footnotesPreserveSourceAndRoundTripEditedDocuments() {
+    let source="A[^N] and **B[^n]**.\r\n\r\n[^N]: First.\r\n    Second."
+    let doc=MarkdownParser.parse(source)
+    #expect(doc.markdown == source)
+    #expect(doc.html == MarkdownHTMLRenderer.render(source))
+    let edited=MarkdownDocument(blocks:doc.blocks)
+    #expect(edited.markdown.contains("[^N]: First.\r\n    Second."))
+    #expect(MarkdownParser.parse(edited.markdown).html == doc.html)
+    let editor=MarkdownHTMLRenderer.renderForEditing(source)
+    #expect(editor.contains("data-packdown-footnote-reference=\"N\""))
+    #expect(editor.contains("&#13;&#10;"))
+    #expect(!editor.contains("packdown-fnref-"))
+}
