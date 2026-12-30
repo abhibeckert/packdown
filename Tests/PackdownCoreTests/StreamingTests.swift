@@ -341,3 +341,30 @@ private struct MeasuredSource: Collection {
     }
     #expect(!completed)
 }
+
+@Test func optInCustomTaskBulletAndRenderingHook() {
+    let source = "◆ [ ] First\n- [x] Second\n\n◆ Literal\n\n```\n◆ [ ] Example\n```"
+    let options = MarkdownParser.Options(additionalTaskListMarkers: ["◆"])
+    var taskCount = 0
+    MarkdownParser.stream(source, options: options) { event in
+        if case .taskMarker = event.kind { taskCount += 1 }
+        return true
+    }
+    #expect(taskCount == 2)
+    var ordinaryCount = 0
+    MarkdownParser.stream(source) { event in
+        if case .taskMarker = event.kind { ordinaryCount += 1 }
+        return true
+    }
+    #expect(ordinaryCount == 1)
+    let html = MarkdownHTMLRenderer.render(source, events: { consume in
+        MarkdownParser.stream(source, options: options, consume)
+    }, taskMarker: { event, marker in
+        guard source[marker].hasPrefix("◆"), case .taskMarker(checked: false) = event.kind else { return nil }
+        return .init(html: "<span>Custom</span>", itemClass: "custom-task")
+    })
+    #expect(html.contains("<li class=\"custom-task\"><span>Custom</span> First</li>"))
+    #expect(html.contains("<li><input type=\"checkbox\" disabled checked> Second</li>"))
+    #expect(html.contains("◆ Literal"))
+    #expect(html.contains("Example"))
+}

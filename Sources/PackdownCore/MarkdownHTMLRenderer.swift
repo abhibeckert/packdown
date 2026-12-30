@@ -1,12 +1,34 @@
 /// Render directly from the syntax stream without building a document, or
 /// render an edited document using the same HTML writer.
 public enum MarkdownHTMLRenderer {
+    /// A repeatable syntax event producer. Both passes must describe the same
+    /// source and preserve the parser's structural event ordering.
+    public typealias EventSource = ((MarkdownEvent) -> Bool) -> Bool
+
+    /// Optional trusted host markup for a task checkbox and its list item.
+    /// Never populate the HTML field directly from untrusted document text.
+    public struct TaskMarkerPresentation {
+        public let html: String
+        public let itemClass: String?
+        public init(html: String, itemClass: String? = nil) {
+            self.html = html
+            self.itemClass = itemClass
+        }
+    }
+
     public static func render(_ source: String) -> String {
-        let first = stream(source, writer: Writer())
+        render(source, events: { MarkdownParser.stream(source, $0) })
+    }
+
+    /// Consume a host-filtered syntax stream instead of invoking the parser
+    /// directly. Hosts may customize task marker presentation independently
+    /// of the surrounding Markdown. A reference-resolution pass may replay it.
+    public static func render(_ source: String, events: EventSource,
+                              taskMarker: ((MarkdownEvent, Range<String.Index>) -> TaskMarkerPresentation?)? = nil) -> String {
+        let first = stream(source, writer: Writer(), events: events, taskMarker: taskMarker)
         guard first.needsResolution else { return first.output }
-        // A second consumer pass is needed only for documents containing both
-        // references and definitions. The syntax parser itself is still local.
-        return stream(source, writer: Writer(definitions: first.definitions, linkDefinitions: first.linkDefinitions, resolving: true)).finished()
+        return stream(source, writer: Writer(definitions: first.definitions,
+            linkDefinitions: first.linkDefinitions, resolving: true), events: events, taskMarker: taskMarker).finished()
     }
 
     /// Editor-only HTML keeps footnotes as opaque, hidden source markers.
@@ -18,16 +40,24 @@ public enum MarkdownHTMLRenderer {
     }
 
     private static func stream(_ source: String, writer initial: Writer) -> Writer {
+        stream(source, writer: initial, events: { MarkdownParser.stream(source, $0) })
+    }
+
+    private static func stream(_ source: String, writer initial: Writer, events: EventSource,
+                               taskMarker: ((MarkdownEvent, Range<String.Index>) -> TaskMarkerPresentation?)? = nil) -> Writer {
         var writer = initial
         var formats = ActiveFormats()
-        MarkdownParser.stream(source) { event in
+        let consume: (MarkdownEvent) -> Bool = { event in
             switch event.kind {
-            case .beginParagraph, .beginHeading, .beginListItem: break
+            case .beginParagraph, .beginHeading: break
+            case .beginListItem: writer.lists[writer.lists.count - 1].markerRange = event.range
             case .beginList(let ordered, let start): writer.beginList(ordered: ordered, start: start)
             case .beginBlockQuote: writer.beginQuote()
             case .endBlockQuote: writer.endQuote()
             case .thematicBreak: writer.addBlock(RenderedBlock(html: "<hr>", paragraph: false))
-            case .taskMarker(let checked): writer.setTask(checked)
+            case .taskMarker(let checked):
+                let presentation = writer.lists.last?.markerRange.flatMap { taskMarker?(event, $0) }
+                writer.setTask(checked, presentation: presentation)
             case .endListItem: writer.endListItem()
             case .endList(let loose): writer.endList(loose: loose)
             case .endParagraph: writer.endBlock(.paragraph)
@@ -64,6 +94,7 @@ public enum MarkdownHTMLRenderer {
             }
             return true
         }
+        _ = events(consume)
         return writer
     }
 
@@ -89,8 +120,10 @@ public enum MarkdownHTMLRenderer {
         let ordered: Bool
         let start: Int
         var quote = false
-        var items: [(blocks: [RenderedBlock], checked: Bool?)] = []
+        var items: [(blocks: [RenderedBlock], checked: Bool?, presentation: TaskMarkerPresentation?)] = []
         var checked: Bool?
+        var markerRange: Range<String.Index>?
+        var presentation: TaskMarkerPresentation?
         var current: [RenderedBlock] = []
     }
 
@@ -359,14 +392,18 @@ public enum MarkdownHTMLRenderer {
             lists.append(ListFrame(ordered: ordered, start: start))
         }
 
-        mutating func setTask(_ checked: Bool) {
+        mutating func setTask(_ checked: Bool, presentation: TaskMarkerPresentation? = nil) {
             lists[lists.count - 1].checked = checked
+            lists[lists.count - 1].presentation = presentation
         }
 
         mutating func endListItem() {
             let item = lists[lists.count - 1].current
-            lists[lists.count - 1].items.append((item, lists[lists.count - 1].checked))
+            let frame = lists[lists.count - 1]
+            lists[lists.count - 1].items.append((item, frame.checked, frame.presentation))
             lists[lists.count - 1].checked = nil
+            lists[lists.count - 1].presentation = nil
+            lists[lists.count - 1].markerRange = nil
             lists[lists.count - 1].current = []
         }
 
@@ -377,14 +414,14 @@ public enum MarkdownHTMLRenderer {
             for entry in list.items {
                 var item = entry.blocks
                 if let checked = entry.checked {
-                    let checkbox = "<input type=\"checkbox\" disabled" + (checked ? " checked" : "") + ">"
+                    let checkbox = entry.presentation?.html ?? ("<input type=\"checkbox\" disabled" + (checked ? " checked" : "") + ">")
                     if let first = item.first, first.paragraph {
                         item[0] = RenderedBlock(html: checkbox + (first.html.isEmpty ? "" : " " + first.html), paragraph: true)
                     } else {
                         item.insert(RenderedBlock(html: checkbox, paragraph: true), at: 0)
                     }
                 }
-                html += "<li>"
+                html += "<li" + (entry.presentation?.itemClass.map { " class=\"" + Self.escaped($0) + "\"" } ?? "") + ">"
                 if let first = item.first {
                     if loose || !first.paragraph { html += "\n" }
                     html += item.map { $0.render(tight: !loose) }.joined(separator: "\n")

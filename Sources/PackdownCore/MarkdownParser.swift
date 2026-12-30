@@ -33,9 +33,23 @@ public struct MarkdownEvent: Equatable, Sendable {
 
     public let kind: Kind
     public let range: Range<String.Index>
+
+    public init(kind: Kind, range: Range<String.Index>) {
+        self.kind = kind
+        self.range = range
+    }
 }
 
 public enum MarkdownParser {
+    public struct Options: Sendable {
+        /// Additional unordered bullets, recognized only when followed by a
+        /// task marker. Defaults to the standard Markdown grammar.
+        public var additionalTaskListMarkers: Set<Character>
+        public init(additionalTaskListMarkers: Set<Character> = []) {
+            self.additionalTaskListMarkers = additionalTaskListMarkers
+        }
+    }
+
     private struct Opening {
         var marker: Character
         var positions: [String.Index]
@@ -74,7 +88,12 @@ public enum MarkdownParser {
     /// lookahead (for example, a possible closing strong delimiter).
     @discardableResult
     public static func stream(_ source: String, _ consume: (MarkdownEvent) -> Bool) -> Bool {
-        scan(source, consume)
+        stream(source, options: .init(), consume)
+    }
+
+    @discardableResult
+    public static func stream(_ source: String, options: Options, _ consume: (MarkdownEvent) -> Bool) -> Bool {
+        scan(source, options: options, consume)
     }
 
     /// Convenience consumer for editors that need an editable document.
@@ -99,7 +118,8 @@ public enum MarkdownParser {
 
     // A generic character collection also permits deterministic tests of how
     // much input is inspected before cancellation.
-    static func scan<Source: Collection>(_ source: Source, inlineOnly: Bool = false, _ consume: (MarkdownEvent) -> Bool) -> Bool
+    static func scan<Source: Collection>(_ source: Source, inlineOnly: Bool = false,
+                                         options: Options = .init(), _ consume: (MarkdownEvent) -> Bool) -> Bool
         where Source.Element == Character, Source.Index == String.Index {
         let end = source.endIndex
         var index = source.startIndex
@@ -203,6 +223,8 @@ public enum MarkdownParser {
             var p = markerStart, number = 0, digits = 0
             let initial = source[p]
             let ordered = initial >= "0" && initial <= "9"
+            let custom = !ordered && initial != "-" && initial != "+" && initial != "*"
+                && options.additionalTaskListMarkers.contains(initial)
             if ordered {
                 while p < end, source[p] >= "0", source[p] <= "9" {
                     digits += 1
@@ -212,9 +234,9 @@ public enum MarkdownParser {
                 }
                 guard p < end, source[p] == "." || source[p] == ")" else { return nil }
             } else {
-                guard initial == "-" || initial == "+" || initial == "*" else { return nil }
+                guard initial == "-" || initial == "+" || initial == "*" || custom else { return nil }
             }
-            let marker = source[p]
+            let marker = custom ? "-" : source[p]
             p = after(p)
             guard p == end || source[p] == " " || source[p] == "\t" || isNewline(source[p]) else { return nil }
             let markerEnd = indent + digits + 1
@@ -223,6 +245,7 @@ public enum MarkdownParser {
             let contentIndent = empty || paddingEnd - markerEnd > 4 ? markerEnd + 1 : paddingEnd
             let contentStart = empty ? afterPadding :
                 (paddingEnd - markerEnd > 4 ? after(p) : afterPadding)
+            if custom && taskOpening(contentStart) == nil { return nil }
             return ListMarker(marker: marker, ordered: ordered, start: ordered ? number : 1,
                               indent: indent, contentIndent: contentIndent, markerStart: markerStart,
                               contentStart: contentStart, empty: empty)
