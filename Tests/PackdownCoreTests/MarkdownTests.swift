@@ -95,8 +95,8 @@ import Testing
         Issue.record("Expected list"); return
     }
     #expect(list.items.count == 2)
-    #expect(list.items[0].count == 2)
-    guard case .list(let nested) = list.items[0][1].kind else {
+    #expect(list.items[0].blocks.count == 2)
+    guard case .list(let nested) = list.items[0].blocks[1].kind else {
         Issue.record("Expected nested list"); return
     }
     #expect(nested.ordered)
@@ -109,4 +109,14 @@ import Testing
         MarkdownBlock([.text("+ Literal", style: [])]),
     ])
     #expect(MarkdownParser.parse(doc.markdown).html == doc.html)
+}
+
+@Test func taskItemsSerializeAndPreserveLiteralMarkers() {
+    let source = "- [ ] Open\n  - [x] Nested\n- [X] Done\n- \\[ ] Literal"
+    let parsed = MarkdownParser.parse(source)
+    guard case .list(let list) = parsed.blocks.first?.kind else { Issue.record("Expected list"); return }
+    #expect(list.items.map(\.checked) == [false, true, nil])
+    let edited = MarkdownDocument(blocks: parsed.blocks)
+    #expect(MarkdownParser.parse(edited.markdown).html == edited.html)
+    #expect(parsed.markdown == source)
 }

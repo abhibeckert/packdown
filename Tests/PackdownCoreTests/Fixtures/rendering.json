@@ -1273,5 +1273,60 @@
     "name" : "Inert list content",
     "markdown" : "- <script>&",
     "html" : "<ul>\n<li>&lt;script&gt;&amp;</li>\n</ul>"
+  },
+  {
+    "name": "Mixed task and normal items",
+    "markdown": "- [ ] Open\n- [x] **Done**\n- [X] Also done\n- Normal",
+    "html": "<ul>\n<li><input type=\"checkbox\" disabled> Open</li>\n<li><input type=\"checkbox\" disabled checked> <strong>Done</strong></li>\n<li><input type=\"checkbox\" disabled checked> Also done</li>\n<li>Normal</li>\n</ul>"
+  },
+  {
+    "name": "Nested task items",
+    "markdown": "- [ ] Parent\n  - [x] Child\n- Second",
+    "html": "<ul>\n<li><input type=\"checkbox\" disabled> Parent\n<ul>\n<li><input type=\"checkbox\" disabled checked> Child</li>\n</ul>\n</li>\n<li>Second</li>\n</ul>"
+  },
+  {
+    "name": "Ordered tasks",
+    "markdown": "3. [x] First\n4. [ ] Second",
+    "html": "<ol start=\"3\">\n<li><input type=\"checkbox\" disabled checked> First</li>\n<li><input type=\"checkbox\" disabled> Second</li>\n</ol>"
+  },
+  {
+    "name": "Loose task list",
+    "markdown": "- [ ] First\n\n- [x] Second",
+    "html": "<ul>\n<li>\n<p><input type=\"checkbox\" disabled> First</p>\n</li>\n<li>\n<p><input type=\"checkbox\" disabled checked> Second</p>\n</li>\n</ul>"
+  },
+  {
+    "name": "Task with continuation",
+    "markdown": "- [ ] First\n  continued",
+    "html": "<ul>\n<li><input type=\"checkbox\" disabled> First continued</li>\n</ul>"
+  },
+  {
+    "name": "Empty task",
+    "markdown": "- [ ]\n- [x]",
+    "html": "<ul>\n<li><input type=\"checkbox\" disabled></li>\n<li><input type=\"checkbox\" disabled checked></li>\n</ul>"
+  },
+  {
+    "name": "Invalid task markers",
+    "markdown": "- [q] Nope\n- [xx] Nope\n- [x]No space\n- text [ ] no",
+    "html": "<ul>\n<li>[q] Nope</li>\n<li>[xx] Nope</li>\n<li>[x]No space</li>\n<li>text [ ] no</li>\n</ul>"
+  },
+  {
+    "name": "Escaped task marker",
+    "markdown": "- \\[ ] Literal",
+    "html": "<ul>\n<li>[ ] Literal</li>\n</ul>"
+  },
+  {
+    "name": "Task outside list",
+    "markdown": "[ ] Text\n[x] Text",
+    "html": "<p>[ ] Text [x] Text</p>"
+  },
+  {
+    "name": "Task text is not an ATX heading",
+    "markdown": "- [ ] # Literal",
+    "html": "<ul>\n<li><input type=\"checkbox\" disabled> # Literal</li>\n</ul>"
+  },
+  {
+    "name": "Task text escapes HTML",
+    "markdown": "- [x] <script>&",
+    "html": "<ul>\n<li><input type=\"checkbox\" disabled checked> &lt;script&gt;&amp;</li>\n</ul>"
   }
 ]

@@ -68,7 +68,10 @@ function listIcon(type) {
     const glyph=document.createElementNS(ns,'path');
     glyph.setAttribute('fill','currentColor');
     if(type==='ordered') glyph.setAttribute('d','M10 0H17V19H10V7L6 10V3Z M5 27Q5 22 14 22Q23 22 23 29Q23 34 13 39H23V44H5V39Q17 32 17 29Q17 27 14 27Q11 27 11 30H5Z M5 48H22V53L16 57Q23 57 23 63Q23 68 14 68Q8 68 5 65V60Q9 63 14 63Q17 63 17 61Q17 59 11 59V55L16 52H5Z');
-    else glyph.setAttribute('d','M6 3H19V16H6Z M6 28H19V41H6Z M6 53H19V66H6Z');
+    else if(type==='task') {
+        glyph.setAttribute('fill-rule','evenodd');
+        glyph.setAttribute('d','M3 0H25V20H3Z M7 4V16H21V4Z M3 24H25V44H3Z M7 28V40H21V28Z M3 48H25V68H3Z M7 52V64H21V52Z M8 9L11 6L15 10L27 0L30 4L15 17Z');
+    } else glyph.setAttribute('d','M6 3H19V16H6Z M6 28H19V41H6Z M6 53H19V66H6Z');
     glyph.dataset.listGlyph = type;
     svg.append(glyph);
     return svg;
@@ -162,6 +165,11 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-editor] p {white-space:pre-wrap;margin-block:0 var(--markdown-paragraph-margin,1em)}
             packdown-editor [data-markdown-editor] :is(ul,ol) {padding-inline-start:1.6em;margin-block:0 var(--markdown-paragraph-margin,1em)}
             packdown-editor [data-markdown-editor] li {white-space:pre-wrap}
+            packdown-editor [data-markdown-editor] li:has(> input[data-packdown-task], > :not(ul,ol) input[data-packdown-task]) {list-style:none}
+            packdown-editor [data-markdown-editor] input[data-packdown-task] {
+                width:1em;height:1em;margin:0 .4em 0 -1.4em;vertical-align:baseline;cursor:pointer;
+            }
+            packdown-editor [data-markdown-editor] input[data-packdown-task]:disabled {cursor:default}
             packdown-editor [data-markdown-editor] li > :is(ul,ol) {margin-block:0}
             packdown-editor [data-markdown-editor] li > :last-child {margin-block-end:0}
             packdown-editor [data-markdown-editor] > :first-child {margin-block-start:0}
@@ -288,6 +296,9 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-formatting]:has([data-markdown-list][data-expanded]) {
                 --markdown-list-width:calc(2 * var(--markdown-list-segment-width));
             }
+            packdown-editor [data-markdown-formatting]:has([data-markdown-list][data-expanded][data-task-visible]) {
+                --markdown-list-width:calc(3 * var(--markdown-list-segment-width));
+            }
             packdown-editor [data-markdown-list] {
                 position:relative;display:flex;flex:none;align-items:center;overflow:hidden;
                 width:var(--markdown-list-width);height:var(--markdown-toolbar-row-height);
@@ -304,7 +315,9 @@ export class PackdownEditor extends HTMLElement {
                 pointer-events:none;flex:none;width:auto;height:calc(68 * var(--markdown-mark-unit));
             }
             packdown-editor [data-markdown-list]:not([data-expanded]) > button[value=unordered] {width:var(--markdown-format-button-width)}
-            packdown-editor [data-markdown-list]:not([data-expanded]) > button[value=ordered] {width:0}
+            packdown-editor [data-markdown-list]:not([data-expanded]) > button[value=ordered],
+            packdown-editor [data-markdown-list]:not([data-task-visible]) > button[value=task],
+            packdown-editor [data-markdown-list]:not([data-expanded]) > button[value=task] {width:0}
             packdown-editor [data-markdown-list]::before {
                 content:"";position:absolute;z-index:0;pointer-events:none;
                 left:0;top:.375rem;bottom:.375rem;width:var(--markdown-list-segment-width);
@@ -314,6 +327,8 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-list][data-expanded]::before {visibility:visible}
             packdown-editor [data-markdown-list][value=unordered]::before {transform:translateX(0);border-radius:var(--markdown-frame-radius) 0 0 var(--markdown-frame-radius)}
             packdown-editor [data-markdown-list][value=ordered]::before {transform:translateX(100%);border-radius:0 var(--markdown-frame-radius) var(--markdown-frame-radius) 0}
+            packdown-editor [data-markdown-list][data-task-visible][value=ordered]::before {border-radius:0}
+            packdown-editor [data-markdown-list][value=task]::before {transform:translateX(200%);border-radius:0 var(--markdown-frame-radius) var(--markdown-frame-radius) 0}
             packdown-editor [data-markdown-list][data-expanded]::after {
                 content:"";position:absolute;inset:.375rem 0;z-index:2;pointer-events:none;
                 border:var(--markdown-frame-stroke) solid currentColor;border-radius:var(--markdown-frame-radius);
@@ -502,9 +517,10 @@ export class PackdownEditor extends HTMLElement {
             if ([this.editor,this.sourceEditor].includes(event.target) && !this.strikeRetention?.pending) {
                 this.clearStrikeRetention();
             }
+            if ([this.editor,this.sourceEditor].includes(event.target) && !this.taskRetention?.pending) this.taskRetention=null;
         },true);
         for (const content of [this.editor,this.sourceEditor]) {
-            content.addEventListener('blur',()=>this.clearStrikeRetention());
+            content.addEventListener('blur',()=>{this.clearStrikeRetention();this.taskRetention=null;});
         }
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const action=button.dataset.markdownAction;
@@ -514,16 +530,27 @@ export class PackdownEditor extends HTMLElement {
         this.listSwitch.allowEmptySelection=true;
         this.listSwitch.options=[
             {value:'unordered',label:'Bulleted list',icon:listIcon('unordered')},
-            {value:'ordered',label:'Numbered list',icon:listIcon('ordered')}
+            {value:'ordered',label:'Numbered list',icon:listIcon('ordered')},
+            {value:'task',label:'Task list',icon:listIcon('task')}
         ];
         this.listSwitch.addEventListener('input',event=>event.stopPropagation());
         this.listSwitch.addEventListener('change',event=>{
             event.stopPropagation();
             const value=this.listSwitch.value||'none';
+            const retain=this.lastListValue==='task'&&value!=='task'&&value!=='none';
+            this.taskRetention=retain?{pending:true}:null;
             if(this.mode==='markdown')this.applySourceList(value);
             else this.root.packdownApplyList?.(this.root,value);
+            if(retain){
+                this.taskRetention={selection:this.strikeSelection()};
+                this.updateList(this.lastListValue);
+            }
         });
         this.root.packdownUpdateList=value=>this.updateList(value);
+        this.root.packdownSetTask=(item,checked)=>this.setTask(item,checked);
+        this.root.packdownTaskBox=item=>this.taskBox(item);
+        this.root.packdownSelectedItems=()=>this.selectedItems();
+        this.root.packdownCleanTasks=()=>this.cleanTasks();
         this.root.packdownUpdateIndent=(available,increase,decrease)=>this.updateIndent(available,increase,decrease);
         this.updateList('none');
         this.updateIndent(false,false,false);
@@ -556,6 +583,12 @@ export class PackdownEditor extends HTMLElement {
         // Sample Shift when an animation is triggered, just like macOS's
         // slow-motion transitions. Keep that speed for the whole motion.
         this.root.addEventListener('click', event => {
+            const box=event.target.closest?.('input[data-packdown-task]');
+            if(box){
+                event.preventDefault();
+                if(this.editor.contentEditable==='true')this.toggleTaskBox(box);
+                return;
+            }
             if (event.target.closest?.('[data-markdown-action=menu], [data-markdown-mode] > button, [data-markdown-list] > button')) {
                 toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
             }
@@ -742,11 +775,83 @@ export class PackdownEditor extends HTMLElement {
     }
 
     updateList(value) {
+        this.lastListValue=value;
         const selected=value==='none'?'':value;
+        const current=this.strikeSelection();
+        const retained=this.taskRetention?.pending || (current && this.taskRetention?.selection && current.every((v,i)=>v===this.taskRetention.selection[i]));
+        if(!retained)this.taskRetention=null;
+        const taskVisible=!!selected&&(selected==='task'||!!retained);
+        this.listSwitch.toggleAttribute('data-task-visible',taskVisible);
         if(this.listSwitch.value!==selected)this.listSwitch.value=selected;
         this.listSwitch.toggleAttribute('data-expanded',!!selected);
         for(const button of this.listSwitch.querySelectorAll('button')){
-            button.inert=!selected&&button.value==='ordered';
+            button.inert=(!selected&&button.value!=='unordered')||(button.value==='task'&&!taskVisible);
+        }
+    }
+
+    taskBox(item) {
+        return [...item.querySelectorAll('input[data-packdown-task]')].find(box=>box.closest('li')===item)??null;
+    }
+
+    selectedItems() {
+        const selection=window.getSelection();
+        if(!selection?.rangeCount || !this.editor.contains(selection.anchorNode))return [];
+        const range=selection.getRangeAt(0);
+        const closest=node=>(node.nodeType===1?node:node.parentElement)?.closest('li');
+        const first=closest(selection.anchorNode),last=closest(selection.focusNode);
+        if(first===last)return first?[first]:[];
+        return [...this.editor.querySelectorAll('li')].filter(item=>range.intersectsNode(item)&&
+            (item===first||item===last||![...item.querySelectorAll('li')].some(child=>range.intersectsNode(child))));
+    }
+
+    setTask(item,checked) {
+        if(!item)return;
+        let box=this.taskBox(item);
+        if(checked==null){box?.remove();return;}
+        if(!box){
+            box=document.createElement('input');
+            box.type='checkbox';box.dataset.packdownTask='';box.contentEditable='false';
+            box.setAttribute('aria-label','Complete task');
+            const paragraph=item.firstElementChild?.tagName==='P'?item.firstElementChild:item;
+            const selection=window.getSelection();
+            const atStart=selection?.isCollapsed && selection.anchorNode===paragraph && selection.anchorOffset===0;
+            paragraph.prepend(box);
+            if(atStart)selection.collapse(paragraph,1);
+        }
+        box.checked=checked;
+        box.toggleAttribute('checked',checked);
+        box.disabled=this.editor.contentEditable!=='true';
+    }
+
+    toggleTaskBox(box) {
+        const selection=window.getSelection();
+        const saved=selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+        const range=document.createRange();
+        range.selectNode(box);
+        const checked=box.checked; // click's tentative native state
+        const replacement=box.cloneNode();
+        replacement.toggleAttribute('checked',checked);
+        this.editor.focus();
+        selection.removeAllRanges();selection.addRange(range);
+        document.execCommand('insertHTML',false,replacement.outerHTML);
+        if(box.isConnected){
+            // Some browsers do not replace non-editable inline controls.
+            // Complete the toggle after the cancelled native click restores its state.
+            queueMicrotask(()=>{
+                box.checked=checked;box.toggleAttribute('checked',checked);
+                box.dispatchEvent(new Event('input',{bubbles:true}));
+            });
+        }
+        if(saved&&this.editor.contains(saved.startContainer)&&this.editor.contains(saved.endContainer)){
+            selection.removeAllRanges();selection.addRange(saved);
+        }
+        document.dispatchEvent(new Event('selectionchange'));
+    }
+
+    cleanTasks() {
+        for(const box of this.editor.querySelectorAll('input[data-packdown-task]')){
+            if(!box.closest('li'))box.remove();
+            else box.disabled=this.editor.contentEditable!=='true';
         }
     }
 
@@ -775,10 +880,14 @@ export class PackdownEditor extends HTMLElement {
         return /^(\s*)(?:(\d{1,9})([.)])|([-+*]))(?:[ \t]+|$)/.exec(line);
     }
 
+    sourceTask(line,marker) {
+        return marker&&/^\[([ xX\t])\](?:[ \t]+|$)/.exec(line.slice(marker[0].length));
+    }
+
     syncSourceList() {
         const kinds=this.sourceLines().lines.map(line=>{
             const marker=this.sourceListMarker(line);
-            return marker?(marker[2]?'ordered':'unordered'):'none';
+            return marker?(this.sourceTask(line,marker)?'task':marker[2]?'ordered':'unordered'):'none';
         });
         this.updateList(kinds.every(kind=>kind===kinds[0])?kinds[0]:'none');
         const {start,lines}=this.sourceLines(), marker=this.sourceListMarker(lines[0]);
@@ -803,10 +912,11 @@ export class PackdownEditor extends HTMLElement {
         let number=1, firstDelta=0;
         let edited=lines.map((line,i)=>{
             const marker=this.sourceListMarker(line), indent=marker?.[1]??(/^\s*/.exec(line)[0]);
-            const body=line.slice(marker?.[0].length??indent.length);
+            const task=this.sourceTask(line,marker);
+            const body=line.slice((marker?.[0].length??indent.length)+(task?.[0].length??0));
             // Preserve an existing ordered list's first number on conversion.
             if(i===0&&kind==='ordered'&&marker?.[2])number=+marker[2];
-            const prefix=kind==='ordered'?(number++)+'. ':kind==='unordered'?'- ':'';
+            const prefix=kind==='ordered'?(number++)+'. ':kind==='unordered'?'- ':kind==='task'?'- [ ] ':'';
             const result=indent+prefix+body;
             const delta=result.length-line.length;
             if(i===0)firstDelta=delta;
@@ -843,14 +953,15 @@ export class PackdownEditor extends HTMLElement {
         if(!marker||this.sourceEditor.readOnly||this.sourceEditor.disabled)return false;
         if(event.key==='Enter'&&selectionStart===selectionEnd&&lines.length===1){
             event.preventDefault();
-            const body=lines[0].slice(marker[0].length), indent=marker[1];
+            const task=this.sourceTask(lines[0],marker);
+            const body=lines[0].slice(marker[0].length+(task?.[0].length??0)), indent=marker[1];
             if(!body.trim()&&!event.shiftKey){
                 const parent=this.previousSourceMarker(start,indent.length,true);
-                const prefix=parent?parent[1]+(parent[2]?(+parent[2]+1)+parent[3]:parent[4])+' ':'';
+                const prefix=parent?parent[1]+(parent[2]?(+parent[2]+1)+parent[3]:parent[4])+' '+(this.sourceTask(parent.input,parent)?'[ ] ':''):'';
                 this.replaceSourceLines(start,end,prefix,start+prefix.length);
             } else {
                 const prefix=event.shiftKey?'  \n'+' '.repeat(marker[0].length):
-                    '\n'+indent+(marker[2]?(+marker[2]+1)+marker[3]:marker[4])+' ';
+                    '\n'+indent+(marker[2]?(+marker[2]+1)+marker[3]:marker[4])+' '+(task?'[ ] ':'');
                 this.replaceSourceLines(selectionStart,selectionEnd,prefix,selectionStart+prefix.length);
             }
             return true;
@@ -1061,6 +1172,7 @@ export class PackdownEditor extends HTMLElement {
         this.editor.setAttribute('aria-label', label);
         this.editor.dataset.renderTheme = this.getAttribute('render-theme') || '';
         this.editor.contentEditable = String(!disabled && !readonly && Boolean(this.active) && this.mode === 'rich');
+        this.cleanTasks();
         this.sourceEditor.disabled = disabled;
         this.sourceEditor.readOnly = readonly;
         this.modeSwitch.disabled = disabled;

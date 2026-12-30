@@ -8,6 +8,7 @@ public enum MarkdownHTMLRenderer {
             switch event.kind {
             case .beginParagraph, .beginHeading, .beginListItem: break
             case .beginList(let ordered, let start): writer.beginList(ordered: ordered, start: start)
+            case .taskMarker(let checked): writer.setTask(checked)
             case .endListItem: writer.endListItem()
             case .endList(let loose): writer.endList(loose: loose)
             case .endParagraph: writer.endBlock(.paragraph)
@@ -40,7 +41,8 @@ public enum MarkdownHTMLRenderer {
     private struct ListFrame {
         let ordered: Bool
         let start: Int
-        var items: [[RenderedBlock]] = []
+        var items: [(blocks: [RenderedBlock], checked: Bool?)] = []
+        var checked: Bool?
         var current: [RenderedBlock] = []
     }
 
@@ -54,7 +56,8 @@ public enum MarkdownHTMLRenderer {
             if case .list(let list) = block.kind {
                 beginList(ordered: list.ordered, start: list.start)
                 for item in list.items {
-                    for child in item { render(child) }
+                    if let checked = item.checked { setTask(checked) }
+                    for child in item.blocks { render(child) }
                     endListItem()
                 }
                 endList(loose: list.loose)
@@ -68,9 +71,14 @@ public enum MarkdownHTMLRenderer {
             lists.append(ListFrame(ordered: ordered, start: start))
         }
 
+        mutating func setTask(_ checked: Bool) {
+            lists[lists.count - 1].checked = checked
+        }
+
         mutating func endListItem() {
             let item = lists[lists.count - 1].current
-            lists[lists.count - 1].items.append(item)
+            lists[lists.count - 1].items.append((item, lists[lists.count - 1].checked))
+            lists[lists.count - 1].checked = nil
             lists[lists.count - 1].current = []
         }
 
@@ -78,7 +86,16 @@ public enum MarkdownHTMLRenderer {
             let list = lists.removeLast()
             let tag = list.ordered ? "ol" : "ul"
             var html = "<" + tag + (list.ordered && list.start != 1 ? " start=\"\(list.start)\"" : "") + ">\n"
-            for item in list.items {
+            for entry in list.items {
+                var item = entry.blocks
+                if let checked = entry.checked {
+                    let checkbox = "<input type=\"checkbox\" disabled" + (checked ? " checked" : "") + ">"
+                    if let first = item.first, first.paragraph {
+                        item[0] = RenderedBlock(html: checkbox + (first.html.isEmpty ? "" : " " + first.html), paragraph: true)
+                    } else {
+                        item.insert(RenderedBlock(html: checkbox, paragraph: true), at: 0)
+                    }
+                }
                 html += "<li>"
                 if let first = item.first {
                     if loose || !first.paragraph { html += "\n" }

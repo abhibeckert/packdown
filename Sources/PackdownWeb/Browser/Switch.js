@@ -89,7 +89,7 @@ class PackdownSwitch extends HTMLElement {
     }
 
     choose(value) {
-        if (this.disabled || !this.choices?.some(choice => choice.value === value && !choice.disabled)) return;
+        if (this.disabled || !this.choices?.some(choice => choice.value === value && !choice.disabled) || this.buttons.find(button => button.value === value)?.inert) return;
         if (value === this.value && !this.allowEmptySelection) return;
         this.value = value === this.value ? '' : value;
         this.dispatchEvent(new Event('input', {bubbles: true}));
@@ -98,7 +98,7 @@ class PackdownSwitch extends HTMLElement {
 
     navigate(event) {
         if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) || this.disabled) return;
-        const enabled = this.buttons.filter(button => !button.disabled);
+        const enabled = this.buttons.filter(button => !button.disabled && !button.inert);
         if (!enabled.length) return;
         event.preventDefault();
         const index = enabled.findIndex(button => button.value === this.value);

@@ -9,6 +9,7 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginHeading(level: Int), endHeading(level: Int)
         case beginList(ordered: Bool, start: Int), endList(loose: Bool)
         case beginListItem, endListItem
+        case taskMarker(checked: Bool)
         case beginStrong, endStrong
         case beginEmphasis, endEmphasis
         case beginStrikethrough, endStrikethrough
@@ -73,6 +74,7 @@ public enum MarkdownParser {
         var pendingSpaces: String.Index?
         var lists: [ListFrame] = []
         var blankBeforeBlock = false
+        var taskParagraph = false
 
         func emit(_ kind: MarkdownEvent.Kind, _ start: String.Index, _ finish: String.Index) -> Bool {
             consume(MarkdownEvent(kind: kind, range: start..<finish))
@@ -244,6 +246,7 @@ public enum MarkdownParser {
         // Reconcile the open lists before starting the next block, not before
         // scanning the whole list. An item/heading consumer can cancel at once.
         func startBlock(_ raw: String.Index) -> (String.Index, Bool)? {
+            taskParagraph = false
             var position = raw
             var column = 0
             var emptyItem = false
@@ -287,6 +290,23 @@ public enum MarkdownParser {
                     first = false
                     emptyItem = marker.empty
                     if emptyItem { return (position, true) }
+                    // A task marker belongs to the initial paragraph, not
+                    // to the indentation of the enclosing list.
+                    if position < end, source[position] == "[" {
+                        let state = after(position)
+                        if state < end, [" ", "\t", "x", "X"].contains(source[state]) {
+                            let close = after(state)
+                            if close < end, source[close] == "]" {
+                                let finish = after(close)
+                                if finish == end || isNewline(source[finish]) || source[finish] == " " || source[finish] == "\t" {
+                                    guard emit(.taskMarker(checked: source[state] == "x" || source[state] == "X"), position, finish) else { return nil }
+                                    position = indentation(finish).0
+                                    taskParagraph = true
+                                    return (position, position == end || isNewline(source[position]))
+                                }
+                            }
+                        }
+                    }
                     // Compact nesting such as "- - item" uses the same rule
                     // as a nested marker on the next, indented line.
                     if listMarker(position, column: column) != nil { continue }
@@ -433,7 +453,7 @@ public enum MarkdownParser {
                 inlinePlan = nil
                 previous = nil
                 textStart = index
-                if let opening = atxOpening(index) {
+                if !taskParagraph, let opening = atxOpening(index) {
                     guard emit(.beginHeading(level: opening.level), index, opening.contentStart) else { return false }
                     let ending = atxEnding(opening.contentStart)
                     heading = (opening.level, ending.contentEnd, ending.lineEnd, ending.following)
@@ -450,7 +470,7 @@ public enum MarkdownParser {
             if isNewline(char) {
                 // A blank following line terminates the paragraph, rather than
                 // introducing a soft/hard break.
-                if let underline = underline(next) {
+                if !taskParagraph, let underline = underline(next) {
                     appendSpaces(until: index)
                     guard flush(index), emit(.endHeading(level: underline.level), index, underline.lineEnd) else { return false }
                     paragraph = false
@@ -495,7 +515,7 @@ public enum MarkdownParser {
                     index = following
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -539,8 +559,9 @@ enum MarkdownDocumentBuilder {
     private struct ListFrame {
         var ordered: Bool
         var start: Int
-        var items: [[MarkdownBlock]] = []
+        var items: [MarkdownListItem] = []
         var item: [MarkdownBlock] = []
+        var checked: Bool?
     }
     static func build(_ source: String) -> MarkdownDocument {
         var blocks: [MarkdownBlock] = []
@@ -562,10 +583,14 @@ enum MarkdownDocumentBuilder {
             switch event.kind {
             case .beginParagraph, .beginHeading, .beginListItem: break
             case .beginList(let ordered, let start): lists.append(ListFrame(ordered: ordered, start: start))
+            case .taskMarker(let checked):
+                lists[lists.count - 1].checked = checked
             case .endListItem:
                 let item = lists[lists.count - 1].item
-                lists[lists.count - 1].items.append(item)
+                let checked = lists[lists.count - 1].checked
+                lists[lists.count - 1].items.append(MarkdownListItem(item, checked: checked))
                 lists[lists.count - 1].item = []
+                lists[lists.count - 1].checked = nil
             case .endList(let loose):
                 let list = lists.removeLast()
                 append(MarkdownBlock([], kind: .list(MarkdownList(ordered: list.ordered, start: list.start, loose: loose, items: list.items))))

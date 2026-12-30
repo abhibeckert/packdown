@@ -55,13 +55,24 @@ struct InlineNesting {
     }
 }
 
+public struct MarkdownListItem: Equatable, Sendable {
+    public var blocks: [MarkdownBlock]
+    /// nil denotes a regular list item; false/true denotes a task.
+    public var checked: Bool?
+
+    public init(_ blocks: [MarkdownBlock], checked: Bool? = nil) {
+        self.blocks = blocks
+        self.checked = checked
+    }
+}
+
 public struct MarkdownList: Equatable, Sendable {
     public let ordered: Bool
     public let start: Int
     public let loose: Bool
-    public let items: [[MarkdownBlock]]
+    public let items: [MarkdownListItem]
 
-    public init(ordered: Bool, start: Int = 1, loose: Bool = false, items: [[MarkdownBlock]]) {
+    public init(ordered: Bool, start: Int = 1, loose: Bool = false, items: [MarkdownListItem]) {
         self.ordered = ordered
         self.start = min(999_999_999, max(0, start))
         self.loose = loose
@@ -189,10 +200,19 @@ public struct MarkdownDocument: Equatable, Sendable {
     }
 
     private static func renderList(_ list: MarkdownList, alternate: Bool = false) -> String {
-        list.items.enumerated().map { index, blocks in
+        list.items.enumerated().map { index, item in
             let marker = list.ordered ? "\(min(999_999_999, list.start + index))" + (alternate ? ") " : ". ") : (alternate ? "+ " : "- ")
             let indent = String(repeating: " ", count: marker.count)
-            let body = renderBlocks(blocks, loose: list.loose)
+            var body = renderBlocks(item.blocks, loose: list.loose)
+            if let checked = item.checked {
+                let separator: String
+                if body.isEmpty { separator = "" }
+                else if let first = item.blocks.first, case .list = first.kind { separator = "\n" }
+                else { separator = " " }
+                body = (checked ? "[x]" : "[ ]") + separator + body
+            } else if body.hasPrefix("[ ]") || body.hasPrefix("[x]") || body.hasPrefix("[X]") {
+                body = "\\" + body
+            }
             if body.isEmpty { return String(marker.dropLast()) }
             let lines = body.split(separator: "\n", omittingEmptySubsequences: false)
             return marker + lines[0] + lines.dropFirst().map { "\n" + ($0.isEmpty ? "" : indent + $0) }.joined()

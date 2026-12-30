@@ -250,7 +250,8 @@ export function registerTests(test) {
         f.root.querySelector('[data-markdown-action=menu]').click(); await settle();
         equal(sw.hasAttribute('data-expanded'),false);
         equal(control('ordered').inert,true);
-        equal(sw.querySelectorAll('button').length,2);
+        equal(sw.querySelectorAll('button').length,3);
+        equal(control('task').inert,true);
         control('unordered').click();await settle();
         equal(sw.hasAttribute('data-expanded'),true);
         equal(control('ordered').inert,false);
@@ -369,6 +370,67 @@ export function registerTests(test) {
         button('outdent').click();
         equal(f.field.value,'- First\n\nSecond');
         equal(button('outdent').inert,true);
+    });
+    test('task checkboxes render, toggle Markdown, and expose a contextual list segment', async context => {
+        const f=await fixture(context,'- [ ] Open\n- [x] Done\n- Normal');
+        const boxes=f.editor.querySelectorAll('input[data-packdown-task]');
+        equal(boxes.length,2);
+        equal(boxes[0].checked,false);equal(boxes[1].checked,true);
+        equal(f.output.value,'- [ ] Open\n- [x] Done\n- Normal');
+        f.editor.focus();f.root.querySelector('[data-markdown-action=menu]').click(); select(f.editor.querySelector('li').lastChild,2);
+        document.dispatchEvent(new Event('selectionchange'));
+        const sw=f.root.querySelector('[data-markdown-list]');
+        const control=type=>sw.querySelector('button[value='+type+']');
+        equal(sw.value,'task');equal(control('task').inert,false);
+        boxes[0].click();await Promise.resolve();equal(f.output.value,'- [x] Open\n- [x] Done\n- Normal',f.editor.innerHTML);
+        document.execCommand('undo',false,'');equal(f.output.value,'- [ ] Open\n- [x] Done\n- Normal',f.editor.innerHTML);
+        document.execCommand('redo',false,'');equal(f.output.value,'- [x] Open\n- [x] Done\n- Normal',f.editor.innerHTML);
+        select(f.editor.querySelector('li').lastChild,2);document.dispatchEvent(new Event('selectionchange'));
+        control('unordered').click();equal(f.output.value,'- Open\n- [x] Done\n- Normal');
+        equal(control('task').inert,false);
+        control('task').click();equal(f.output.value,'- [ ] Open\n- [x] Done\n- Normal');
+        select(f.editor.querySelectorAll('li')[2].firstChild,1);
+        document.dispatchEvent(new Event('selectionchange'));
+        equal(sw.value,'unordered');equal(control('task').inert,true);
+        f.root.closest('packdown-editor').setAttribute('readonly','');
+        const old=f.output.value;f.editor.querySelector('input').click();equal(f.output.value,old);
+    });
+    test('typing a checkbox marker and pressing Enter creates unchecked task items', async context => {
+        const f=await fixture(context,'- ');
+        f.editor.focus();select(f.editor.querySelector('li'),0);
+        insert('[x]');insert(' ');
+        await new Promise(resolve=>setTimeout(resolve,60));
+        insert('First');
+        equal(f.output.value,'- [x] First',f.editor.innerHTML);
+        enter(f.editor);insert('Second');
+        equal(f.output.value,'- [x] First\n- [ ] Second',f.editor.innerHTML);
+        enter(f.editor);enter(f.editor);insert('After');
+        equal(f.output.value,'- [x] First\n- [ ] Second\n\nAfter',f.editor.innerHTML);
+    });
+    test('task indent and outdent preserve checked state', async context => {
+        const f=await fixture(context,'- [ ] Parent\n- [x] Child');
+        f.editor.focus();f.root.querySelector('[data-markdown-action=menu]').click();
+        select(f.editor.querySelectorAll('li')[1].lastChild,2);
+        document.dispatchEvent(new Event('selectionchange'));
+        const button=action=>f.root.querySelector('[data-markdown-action='+action+']');
+        button('indent').click();equal(f.output.value,'- [ ] Parent\n  - [x] Child',f.editor.innerHTML);
+        button('outdent').click();equal(f.output.value,'- [ ] Parent\n- [x] Child',f.editor.innerHTML);
+        button('outdent').click();equal(f.output.value,'- [ ] Parent\n\nChild',f.editor.innerHTML);
+        equal(f.editor.querySelectorAll('input[data-packdown-task]').length,1);
+    });
+    test('source task segment and Enter preserve list indentation and checkbox state', async context => {
+        const f=prototype('- [x] First');context.mount(f.field);await f.mount();f.field.mode='markdown';
+        const source=f.field.sourceEditor,sw=f.root.querySelector('[data-markdown-list]');
+        source.focus();source.setSelectionRange(source.value.length,source.value.length);source.dispatchEvent(new Event('select'));
+        equal(sw.value,'task');
+        const control=type=>sw.querySelector('button[value='+type+']');
+        control('unordered').click();equal(f.field.value,'- First');equal(control('task').inert,false);
+        control('task').click();equal(f.field.value,'- [ ] First');
+        source.setSelectionRange(source.value.length,source.value.length);
+        source.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+        equal(f.field.value,'- [ ] First\n- [ ] ');
+        source.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+        equal(f.field.value,'- [ ] First\n');
     });
     test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
         const source = 'First  paragraph.\n\nSecond paragraph.';

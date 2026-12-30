@@ -19,9 +19,12 @@ import PackdownCore
         root.packdownOriginalHTML = .string(JSString(html))
         output.value = .string(JSString(source))
         editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : editableHTML(html)))
-        if let items = editor.querySelectorAll?("li:empty").object {
+        if let items = editor.querySelectorAll?("li:empty, li:has(> input[data-packdown-task]:only-child)").object {
             for i in 0..<Int(items.length.number ?? 0) {
-                items[i].object?.innerHTML = .string("<br>")
+                if let item = items[i].object, item.textContent.string?.isEmpty == true,
+                   (item.childNodes.object?.length.number ?? 0) <= 1 {
+                    _ = item.appendChild?(document.createElement?("br").object!)
+                }
             }
         }
         // The caller selects the content presentation; this is not Markdown
@@ -52,6 +55,13 @@ import PackdownCore
     // Use its editing element only in the DOM; Packdown still renders DEL.
     private static func editableHTML(_ html: String) -> String {
         html.filter { $0 != "\n" }.split(separator: "<", omittingEmptySubsequences: false).map { part in
+            if part.hasPrefix("input type=\"checkbox\" disabled") {
+                let checked = part.hasPrefix("input type=\"checkbox\" disabled checked>")
+                let prefix = checked ? "input type=\"checkbox\" disabled checked>" : "input type=\"checkbox\" disabled>"
+                var suffix = part.dropFirst(prefix.count)
+                if suffix.first == " " { suffix = suffix.dropFirst() }
+                return "input type=\"checkbox\" data-packdown-task contenteditable=\"false\" aria-label=\"Complete task\"" + (checked ? " checked" : "") + ">" + suffix
+            }
             if part.hasPrefix("del>") { return "strike>" + part.dropFirst(4) }
             if part.hasPrefix("/del>") { return "/strike>" + part.dropFirst(5) }
             return String(part)
@@ -70,6 +80,9 @@ import PackdownCore
     private static let input = JSClosure { args in
         guard let (root, event) = rootForEvent(args), let editor = element(root, "[data-markdown-editor]"),
               let target = event.target.object, editor.contains?(target).boolean == true else { return .undefined }
+        if target.nodeName.string == "INPUT", target.hasAttribute?("data-packdown-task").boolean == true {
+            _ = target.toggleAttribute?("checked", target.checked.boolean == true)
+        }
         if event.inputType.string == "insertText", ["*", "_", "~", " "].contains(event.data.string ?? "") {
             // execCommand cannot be called recursively from its input event.
             // Schedule after native typing finishes its undo transaction.
@@ -81,7 +94,7 @@ import PackdownCore
 
     private static let typedRule = JSClosure { args in
         guard let root = args.first?.object, root.isConnected.boolean == true else { return .undefined }
-        if !applyTypedList(root) { applyTypedFormat(root) }
+        if !applyTypedTask(root), !applyTypedList(root) { applyTypedFormat(root) }
         sync(root); updateFormats(root)
         return .undefined
     }
@@ -107,6 +120,27 @@ import PackdownCore
         _ = selection.addRange?(range)
         _ = document.execCommand?("delete", false, "")
         _ = document.execCommand?(ordered ? "insertOrderedList" : "insertUnorderedList", false, "")
+        return true
+    }
+
+    /// Typing a checkbox marker in a list converts that particular item.
+    private static func applyTypedTask(_ root: JSObject) -> Bool {
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let item = selectedListItem(editor), root.packdownTaskBox?(item).object == nil,
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              node.nodeType.number == 3, node.previousSibling.object == nil,
+              node.parentElement.object?.nodeName.string == "LI" || node.parentElement.object?.nodeName.string == "P",
+              let text = node.nodeValue.string, selection.anchorOffset.number == 4,
+              text.utf16.count >= 4 else { return false }
+        let prefix = String(text.prefix(4))
+        guard ["[ ] ", "[x] ", "[X] "].contains(prefix),
+              let range = document.createRange?().object else { return false }
+        _ = range.setStart?(node, 0)
+        _ = range.setEnd?(node, 4)
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("insertHTML", false, "<input type=\"checkbox\" data-packdown-task contenteditable=\"false\" aria-label=\"Complete task\"" + (prefix == "[ ] " ? "" : " checked") + ">")
         return true
     }
 
@@ -171,8 +205,22 @@ import PackdownCore
             changeIndent(root, decrease: event.shiftKey.boolean == true)
         } else if key == "Enter" {
             _ = event.preventDefault?()
+            let shift = event.shiftKey.boolean == true
+            let oldTask = !shift ? selectedListItem(editor) : nil
+            let checked = oldTask.flatMap { root.packdownTaskBox?($0).object?.checked.boolean }
+            let empty = oldTask?.textContent.string?.allSatisfy({ $0.isWhitespace }) == true
+            if let oldTask, checked != nil, empty {
+                _ = root.packdownSetTask?(oldTask, JSValue.null)
+            }
             _ = document.execCommand?("defaultParagraphSeparator", false, "p")
-            _ = document.execCommand?(event.shiftKey.boolean == true ? "insertLineBreak" : "insertParagraph", false, "")
+            _ = document.execCommand?(shift ? "insertLineBreak" : "insertParagraph", false, "")
+            if checked != nil, !empty, let next = selectedListItem(editor) {
+                _ = root.packdownSetTask?(next, false)
+                if let oldTask, oldTask.isConnected.boolean == true {
+                    _ = root.packdownSetTask?(oldTask, checked!)
+                }
+            }
+            _ = root.packdownCleanTasks?()
             sync(root); updateFormats(root)
         } else if event.metaKey.boolean == true || event.ctrlKey.boolean == true {
             if key.lowercased() == "b" || key.lowercased() == "i" {
@@ -185,7 +233,7 @@ import PackdownCore
 
     private static let preserveSelection = JSClosure { args in
         guard let (_, event) = rootForEvent(args), let target = event.target.object,
-              target.closest?("[data-markdown-action], [data-markdown-mode] button, [data-markdown-list] button").object != nil else { return .undefined }
+              target.closest?("[data-markdown-action], [data-markdown-mode] button, [data-markdown-list] button, input[data-packdown-task]").object != nil else { return .undefined }
         // Pointer actions should not move the caret away from the selection.
         _ = event.preventDefault?()
         return .undefined
@@ -248,6 +296,7 @@ import PackdownCore
               let item = selectedListItem(editor), decrease || canIndent(item) else { return }
         _ = editor.focus?()
         _ = document.execCommand?(decrease ? "outdent" : "indent", false, "")
+        _ = root.packdownCleanTasks?()
         sync(root); updateFormats(root)
     }
 
@@ -257,15 +306,28 @@ import PackdownCore
         _ = editor.focus?()
         let ordered = document.queryCommandState?("insertOrderedList").boolean == true
         let unordered = document.queryCommandState?("insertUnorderedList").boolean == true
+        if value != "task", let items = root.packdownSelectedItems?().object {
+            for i in 0..<Int(items.length.number ?? 0) {
+                if let item = items[i].object { _ = root.packdownSetTask?(item, JSValue.null) }
+            }
+        }
         if value == "none" {
             if ordered || unordered {
                 _ = document.execCommand?(ordered ? "insertOrderedList" : "insertUnorderedList", false, "")
             }
         } else if value == "ordered" && !ordered {
             _ = document.execCommand?("insertOrderedList", false, "")
-        } else if value == "unordered" && !unordered {
+        } else if (value == "unordered" || value == "task") && !unordered {
             _ = document.execCommand?("insertUnorderedList", false, "")
         }
+        if value == "task", let items = root.packdownSelectedItems?().object {
+            for i in 0..<Int(items.length.number ?? 0) {
+                if let item = items[i].object, root.packdownTaskBox?(item).object == nil {
+                    _ = root.packdownSetTask?(item, false)
+                }
+            }
+        }
+        _ = root.packdownCleanTasks?()
         sync(root); updateFormats(root)
         return .undefined
     }
@@ -292,7 +354,8 @@ import PackdownCore
             selection?.focusNode.object.map { editor.contains?($0).boolean == true } == true
         let item = inside ? selectedListItem(editor) : nil
         let list = item?.parentElement.object?.nodeName.string
-        _ = root.packdownUpdateList?(list == "OL" ? "ordered" : (list == "UL" ? "unordered" : "none"))
+        let task = item.flatMap { root.packdownTaskBox?($0).object } != nil
+        _ = root.packdownUpdateList?(task ? "task" : list == "OL" ? "ordered" : (list == "UL" ? "unordered" : "none"))
         _ = root.packdownUpdateIndent?(item != nil, item.map { canIndent($0) } ?? false, item != nil)
         for command in ["bold", "italic", "strikeThrough"] {
             guard let button = element(root, "[data-markdown-action=\(command)]") else { continue }
@@ -331,7 +394,7 @@ import PackdownCore
     }
 
     private static func readList(_ list: JSObject, style: MarkdownStyle) -> MarkdownBlock {
-        var items: [[MarkdownBlock]] = []
+        var items: [MarkdownListItem] = []
         var loose = false
         let ordered = list.nodeName.string == "OL"
         let start = ordered ? Int(list.getAttribute?("start").string ?? "1") ?? 1 : 1
@@ -343,13 +406,15 @@ import PackdownCore
                     let blocks = readBlocks(child, style: style)
                     if child.querySelector?(":scope > p").object != nil ||
                         blocks.filter({ $0.kind == .paragraph }).count > 1 { loose = true }
-                    items.append(blocks)
+                    let root = child.closest?("[data-component=packdown-editor]").object
+                    let box = root?.packdownTaskBox?(child).object
+                    items.append(MarkdownListItem(blocks, checked: box?.checked.boolean))
                 } else if tag == "UL" || tag == "OL" {
                     // Native indent sometimes puts a nested list adjacent to
                     // its owning LI rather than inside it. Normalize on export.
                     let nested = readList(child, style: style)
-                    if items.isEmpty { items.append([nested]) }
-                    else { items[items.count - 1].append(nested) }
+                    if items.isEmpty { items.append(MarkdownListItem([nested])) }
+                    else { items[items.count - 1].blocks.append(nested) }
                 }
             }
         }

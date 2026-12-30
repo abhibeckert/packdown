@@ -168,3 +168,18 @@ private struct MeasuredSource: Collection {
                        .beginHeading(level: 1), .text("First"), .endHeading(level: 1)])
     #expect(reads.furthest! < source.index(source.startIndex, offsetBy: 11))
 }
+
+@Test func taskMarkerStreamsWithItsSourceRange() {
+    let source = "- [X] Complete"
+    var markers: [String] = []
+    let completed = MarkdownParser.stream(source) { event in
+        if case .taskMarker(let checked) = event.kind {
+            #expect(checked)
+            markers.append(String(source[event.range]))
+            return false
+        }
+        return true
+    }
+    #expect(!completed)
+    #expect(markers == ["[X]"])
+}

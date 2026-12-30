@@ -65,6 +65,8 @@ final class MarkdownFile: NSDocument {
           }
           h1, h2, h3, h4, h5, h6 { white-space: pre-wrap; }
           p { margin: 0 0 1em; white-space: pre-wrap; }
+          li:has(> input[type=checkbox], > p > input[type=checkbox]) { list-style: none; }
+          input[type=checkbox] { width: 1em; height: 1em; margin: 0 .15em 0 -1.4em; }
         </style>
         </head>
         <body>\(MarkdownHTMLRenderer.render(source))</body>

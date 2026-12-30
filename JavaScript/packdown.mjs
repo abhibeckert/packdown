@@ -65,7 +65,7 @@ function renderBlock(source, level = 0) {
             if (next === '\n') {
                 buffer += '<br>'; flush(); i += 2; continue;
             }
-            if ('*_~\\#-=+.)'.includes(next)) {
+            if ('*_~\\#-=+.)[]'.includes(next)) {
                 buffer += next; i += 2; continue;
             }
         }
@@ -114,7 +114,7 @@ const setext = line => /^ {0,3}(=+|-+)[ \t]*$/.exec(line);
 export function renderMarkdown(source) {
     if (typeof source !== 'string') throw new TypeError('Markdown must be a string.');
     const output = [], lists = [];
-    let lines = [], blank = false;
+    let lines = [], blank = false, taskParagraph = false;
     const top = () => lists.at(-1);
     const append = (html,paragraph=false) => (top()?.item ?? output).push([html,paragraph]);
     const flush = (level = 0) => {
@@ -124,12 +124,17 @@ export function renderMarkdown(source) {
             lines = [];
         }
     };
-    const endItem = () => { const frame=top(); frame.items.push(frame.item); frame.item=[]; };
+    const endItem = () => { const frame=top(); frame.items.push([frame.item,frame.checked]); frame.item=[]; frame.checked=null; };
     const closeList = () => {
         endItem();
         const {ordered,start,loose,items} = lists.pop(), tag=ordered?'ol':'ul';
         let html='<'+tag+(ordered&&start!==1?' start="'+start+'"':'')+'>\n';
-        for (const item of items) {
+        for (const [item,checked] of items) {
+            if(checked!=null){
+                const box='<input type="checkbox" disabled'+(checked?' checked':'')+'>';
+                if(item[0]?.[1])item[0][0]='<p>'+box+' '+item[0][0].slice(3);
+                else item.unshift(['<p>'+box+'</p>',true]);
+            }
             html+='<li>';
             if(item.length) {
                 if(loose||!item[0][1])html+='\n';
@@ -159,7 +164,7 @@ export function renderMarkdown(source) {
         return width>=top().contentIndent?line.slice(i):line;
     };
     const startBlock = raw => {
-        let line=raw,column=0;
+        let line=raw,column=0;taskParagraph=false;
         for(;;) {
             const m=markerAt(line,column), [,indent]=indentation(line,column);
             let opened=false;
@@ -184,6 +189,8 @@ export function renderMarkdown(source) {
             if(!opened)return [line,false];
             line=m.content;column=m.contentIndent;
             if(m.empty)return [line,true];
+            const task=/^\[([ xX\t])\](?:[ \t]+|$)/.exec(line);
+            if(task){top().checked=/[xX]/.test(task[1]);line=line.slice(task[0].length);taskParagraph=true;return [line,!line.length];}
             if(!markerAt(line,column))return [line,false];
         }
     };
@@ -192,13 +199,13 @@ export function renderMarkdown(source) {
         if(lines.length){
             const adjusted=content(raw);
             const underline=top()&&adjusted===raw?null:setext(adjusted);
-            if(underline){flush(underline[1][0]==='='?1:2);continue;}
-            if(!atx(adjusted)&&!interrupts(raw)){lines.push(adjusted);continue;}
+            if(underline&&!taskParagraph){flush(underline[1][0]==='='?1:2);continue;}
+            if(!underline&&!atx(adjusted)&&!interrupts(raw)){lines.push(adjusted);continue;}
             flush();
         }
         const [line,empty]=startBlock(raw);
         if(empty)continue;
-        const heading=atx(line);
+        const heading=taskParagraph?null:atx(line);
         if(heading)append(renderBlock(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''),heading[1].length));
         else lines.push(line);
     }
