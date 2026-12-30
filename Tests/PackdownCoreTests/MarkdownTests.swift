@@ -179,3 +179,17 @@ import Testing
         #expect(doc.html == "<p>Alternative</p>")
     }
 }
+
+@Test func codeRoundTripsWithLiteralContentAndFenceLengths() {
+    for source in [
+        "Inline `**not bold**` and ``abc`def``",
+        "````swift\n    let x = 42\n    ```\n````",
+        "> ```\n> \tcode\n> ```",
+        "- ```\n  code\n  ```\n- Next"
+    ] {
+        let parsed = MarkdownParser.parse(source)
+        let edited = MarkdownDocument(blocks: parsed.blocks)
+        #expect(MarkdownParser.parse(edited.markdown).html == edited.html, Comment(rawValue: edited.markdown))
+        #expect(parsed.markdown == source)
+    }
+}

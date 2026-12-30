@@ -19,6 +19,7 @@ import PackdownCore
         root.packdownOriginalHTML = .string(JSString(html))
         output.value = .string(JSString(source))
         editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : editableHTML(html)))
+        _ = root.packdownPrepareCode?()
         if let items = editor.querySelectorAll?("li:empty, li:has(> input[data-packdown-task]:only-child)").object {
             for i in 0..<Int(items.length.number ?? 0) {
                 if let item = items[i].object, item.textContent.string?.isEmpty == true,
@@ -40,6 +41,8 @@ import PackdownCore
         root.packdownFindLink = .object(findSourceLink)
         root.packdownSafeURL = .object(safeURL)
         root.packdownSafeImageURL = .object(safeImageURL)
+        root.packdownCodeTokens = .object(codeTokens)
+        _ = root.packdownRefreshCode?()
         _ = root.addEventListener?("input", input)
         _ = root.addEventListener?("keydown", keydown)
         _ = root.addEventListener?("click", click)
@@ -57,7 +60,12 @@ import PackdownCore
     // The browser's native strikeThrough command cannot remove semantic DEL.
     // Use its editing element only in the DOM; Packdown still renders DEL.
     private static func editableHTML(_ html: String) -> String {
-        html.filter { $0 != "\n" }.split(separator: "<", omittingEmptySubsequences: false).map { part in
+        var inPre = false
+        return html.split(separator: "<", omittingEmptySubsequences: false).map { raw in
+            if raw.hasPrefix("pre>") { inPre = true }
+            if raw.hasPrefix("/pre>") { inPre = false }
+            if inPre { return String(raw) }
+            let part = raw.filter { $0 != "\n" }
             if part.hasPrefix("input type=\"checkbox\" disabled") {
                 let checked = part.hasPrefix("input type=\"checkbox\" disabled checked>")
                 let prefix = checked ? "input type=\"checkbox\" disabled checked>" : "input type=\"checkbox\" disabled>"
@@ -86,18 +94,22 @@ import PackdownCore
         if target.nodeName.string == "INPUT", target.hasAttribute?("data-packdown-task").boolean == true {
             _ = target.toggleAttribute?("checked", target.checked.boolean == true)
         }
-        if event.inputType.string == "insertText", ["*", "_", "~", " ", ")", ">"].contains(event.data.string ?? "") {
+        let inCode = JSObject.global.getSelection?().object?.anchorNode.object.flatMap {
+            ($0.nodeType.number == 1 ? $0 : $0.parentElement.object)?.closest?("code,pre").object
+        } != nil
+        if !inCode, event.inputType.string == "insertText", ["*", "_", "~", " ", ")", ">", "`"].contains(event.data.string ?? "") {
             // execCommand cannot be called recursively from its input event.
             // Schedule after native typing finishes its undo transaction.
             _ = JSObject.global.setTimeout?(typedRule, 0, root)
         }
+        _ = root.packdownRefreshCode?()
         sync(root); updateFormats(root)
         return .undefined
     }
 
     private static let typedRule = JSClosure { args in
         guard let root = args.first?.object, root.isConnected.boolean == true else { return .undefined }
-        if !applyTypedTask(root), !applyTypedQuote(root), !applyTypedList(root), !applyTypedLink(root) { applyTypedFormat(root) }
+        if !applyTypedCode(root), !applyTypedTask(root), !applyTypedQuote(root), !applyTypedList(root), !applyTypedLink(root) { applyTypedFormat(root) }
         sync(root); updateFormats(root)
         return .undefined
     }
@@ -123,6 +135,64 @@ import PackdownCore
         _ = selection.addRange?(range)
         _ = document.execCommand?("delete", false, "")
         _ = document.execCommand?(ordered ? "insertOrderedList" : "insertUnorderedList", false, "")
+        return true
+    }
+
+    private static let codeTokens = JSClosure { args in
+        guard args.count >= 2, let root = args[0].object, let value = args[1].string else { return .undefined }
+        for token in MarkdownCode.tokens(value) {
+            _ = root.packdownFoundCodeToken?(token.range.lowerBound.utf16Offset(in: value),
+                token.range.upperBound.utf16Offset(in: value), token.kind.rawValue)
+        }
+        return .undefined
+    }
+
+    private static func applyTypedCode(_ root: JSObject) -> Bool {
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              node.nodeType.number == 3, editor.contains?(node).boolean == true,
+              node.parentElement.object?.closest?("code,pre").object == nil,
+              let text = node.nodeValue.string, let offset = selection.anchorOffset.number,
+              Int(offset) <= text.utf16.count else { return false }
+        let prefix = String(text[..<String.Index(utf16Offset: Int(offset), in: text)])
+        guard prefix.last == "`" else { return false }
+        var codeRange: Range<String.Index>?
+        MarkdownParser.stream(prefix) { event in
+            if case .inlineCode = event.kind, event.range.upperBound == prefix.endIndex { codeRange = event.range; return false }
+            return true
+        }
+        guard let code = codeRange, let range = document.createRange?().object else { return false }
+        let html = MarkdownHTMLRenderer.render(String(prefix[code]))
+        guard html.hasPrefix("<p>"), html.hasSuffix("</p>") else { return false }
+        _ = range.setStart?(node, code.lowerBound.utf16Offset(in: prefix))
+        _ = range.setEnd?(node, Int(offset))
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("insertHTML", false, String(html.dropFirst(3).dropLast(4)) +
+            "<span data-packdown-code-caret data-packdown-new-inline-caret>\u{200B}</span>")
+        _ = root.packdownAfterInlineCode?()
+        return true
+    }
+
+    private static func applyTypedFence(_ root: JSObject) -> Bool {
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              editor.contains?(node).boolean == true,
+              let block = (node.nodeType.number == 1 ? node : node.parentElement.object)?.closest?("p,div").object,
+              block.isSameNode?(editor).boolean != true,
+              let text = block.textContent.string, !text.contains(where: { $0.isNewline }),
+              text.hasPrefix("```") || text.hasPrefix("~~~"),
+              case .codeBlock = MarkdownParser.parse(text).blocks.first?.kind,
+              let range = document.createRange?().object else { return false }
+        let html = MarkdownHTMLRenderer.render(text)
+        guard html.hasPrefix("<pre>") else { return false }
+        _ = range.selectNodeContents?(block)
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("insertHTML", false, "<pre data-packdown-new-code>" + String(html.dropFirst(5)))
+        _ = root.packdownFocusNewCode?()
         return true
     }
 
@@ -342,13 +412,17 @@ import PackdownCore
             return .undefined
         }
         guard let editor = element(root, "[data-markdown-editor]"), editor.contains?(target).boolean == true else { return .undefined }
+        if root.packdownCodeKey?(event).boolean == true {
+            sync(root); updateFormats(root)
+            return .undefined
+        }
         if key == "Tab", selectedIndentContext(editor) != nil {
             _ = event.preventDefault?()
             changeIndent(root, decrease: event.shiftKey.boolean == true)
         } else if key == "Enter" {
             _ = event.preventDefault?()
             let shift = event.shiftKey.boolean == true
-            if !shift, applyTypedRule(root) {
+            if !shift, (applyTypedFence(root) || applyTypedRule(root)) {
                 sync(root); updateFormats(root)
                 return .undefined
             }
@@ -415,6 +489,10 @@ import PackdownCore
         // MVP accepts plain text only. Rich semantic paste is a later phase.
         guard let plain = event.clipboardData.object?.getData?("text/plain").string else { return .undefined }
         _ = event.preventDefault?()
+        if root.packdownPasteCode?(plain).boolean == true {
+            sync(root); updateFormats(root)
+            return .undefined
+        }
         if let link = findLink(plain, matching: { $0.start == plain.startIndex && $0.end == plain.endIndex }),
            link.automatic {
             let html = MarkdownHTMLRenderer.render(plain)
@@ -571,7 +649,7 @@ import PackdownCore
                 let tag = child.nodeName.string ?? ""
                 if tag == "LI" {
                     let blocks = readBlocks(child, style: style)
-                    if child.querySelector?(":scope > p").object != nil ||
+                    if child.querySelector?(":scope > p:not([data-packdown-code-exit])").object != nil ||
                         blocks.filter({ $0.kind == .paragraph }).count > 1 { loose = true }
                     let root = child.closest?("[data-component=packdown-editor]").object
                     let box = root?.packdownTaskBox?(child).object
@@ -602,7 +680,9 @@ import PackdownCore
         }
         func walk(_ node: JSObject, style: MarkdownStyle) {
             if node.nodeType.number == 3 {
-                if let text = node.nodeValue.string, !text.isEmpty {
+                if var text = node.nodeValue.string, !text.isEmpty {
+                    if node.parentElement.object?.closest?("[data-packdown-code-caret]").object != nil,
+                       text.first == "\u{200B}" { text.removeFirst() }
                     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
                     for (index, line) in lines.enumerated() {
                         if index > 0 { current.append(.hardBreak(style: style)) }
@@ -614,6 +694,18 @@ import PackdownCore
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
             if tag == "BR" { current.append(.hardBreak(style: style)); return }
+            if tag == "P", node.hasAttribute?("data-packdown-code-exit").boolean == true,
+               node.textContent.string?.isEmpty == true, node.querySelector?("img,hr,ul,ol,pre,blockquote").object == nil { return }
+            if tag == "PRE" {
+                flush()
+                let code = node.querySelector?("code").object ?? node
+                let root = node.closest?("[data-component=packdown-editor]").object
+                let text = root?.packdownCodeText?(code).string ?? code.textContent.string ?? ""
+                let language = code.className.string?.split(separator: " ").first(where: { $0.hasPrefix("language-") })
+                    .map { String($0.dropFirst("language-".count)) }
+                blocks.append(MarkdownBlock([], kind: .codeBlock(language: language, text: text)))
+                return
+            }
             if tag == "HR" {
                 flush()
                 blocks.append(MarkdownBlock([], kind: .thematicBreak))
@@ -642,6 +734,10 @@ import PackdownCore
                 node.style.object?.textDecorationLine.string?.split(separator: " ").contains("line-through") == true { formats.insert(.strikethrough) }
             if node.style.object?.fontWeight.string == "normal" { formats.remove(.bold) }
             if node.style.object?.fontStyle.string == "normal" { formats.remove(.italic) }
+            if tag == "CODE" {
+                current.append(.code(node.textContent.string ?? "", style: formats))
+                return
+            }
             if tag == "IMG" {
                 if let destination = node.getAttribute?("src").string, MarkdownURL.isSafeImage(destination) {
                     current.append(.image(destination: destination, title: node.getAttribute?("title").string,

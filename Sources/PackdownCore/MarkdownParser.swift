@@ -16,6 +16,8 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginStrikethrough, endStrikethrough
         case beginLink(destination: String, title: String?), endLink
         case automaticLink(String)
+        case inlineCode(String)
+        case beginCodeBlock(language: String?), codeText(String), endCodeBlock
         case image(destination: String, title: String?, alt: String, labelRange: Range<String.Index>)
         case text(String)
         case hardBreak, softBreak
@@ -49,6 +51,15 @@ public enum MarkdownParser {
         var isQuote: Bool { marker == ">" }
     }
 
+    private struct Fence {
+        let marker: Character
+        let count: Int
+        let indent: Int
+        let language: String?
+        let lineEnd: String.Index
+        let following: String.Index
+    }
+
     /// Stream syntax in source order. Return false from the consumer to stop
     /// immediately; the result is true only if parsing reached the end.
     /// Text may arrive in multiple chunks. Only unresolved syntax requires
@@ -67,7 +78,7 @@ public enum MarkdownParser {
         var result = ""
         _ = scan(text, inlineOnly: true) { event in
             switch event.kind {
-            case .text(let text), .automaticLink(let text): result += text
+            case .text(let text), .automaticLink(let text), .inlineCode(let text): result += text
             case .image(_, _, let alt, _): result += alt
             case .hardBreak, .softBreak: result += " "
             default: break
@@ -228,6 +239,65 @@ public enum MarkdownParser {
             return (p, p < end ? after(p) : p)
         }
 
+        func fenceOpening(_ start: String.Index) -> Fence? {
+            guard let markerStart = skipIndent(start), markerStart < end else { return nil }
+            let marker = source[markerStart]
+            guard marker == "`" || marker == "~" else { return nil }
+            var p = markerStart, count = 0
+            while p < end, source[p] == marker { count += 1; p = after(p) }
+            guard count >= 3 else { return nil }
+            let infoStart = p
+            while p < end, !isNewline(source[p]) {
+                if marker == "`", source[p] == "`" { return nil }
+                p = after(p)
+            }
+            let info = String(source[infoStart..<p]).split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
+            return Fence(marker: marker, count: count, indent: source.distance(from: start, to: markerStart),
+                language: MarkdownCode.language(info), lineEnd: p, following: p < end ? after(p) : p)
+        }
+
+        func closingFence(_ start: String.Index, _ fence: Fence) -> (String.Index, String.Index)? {
+            guard var p = skipIndent(start), p < end else { return nil }
+            var count = 0
+            while p < end, source[p] == fence.marker { p = after(p); count += 1 }
+            guard count >= fence.count else { return nil }
+            while p < end, source[p] == " " || source[p] == "\t" { p = after(p) }
+            guard p == end || isNewline(source[p]) else { return nil }
+            return (p, p < end ? after(p) : p)
+        }
+
+        // Code text is streamed in bounded chunks, without ordinary inline
+        // recognition, until the closing fence or its parent container ends.
+        func scanFence(_ fence: Fence, at start: String.Index) -> String.Index? {
+            guard emit(.beginCodeBlock(language: fence.language), start, fence.lineEnd) else { return nil }
+            var raw = fence.following
+            while raw < end {
+                let prefix = matchPrefix(raw)
+                if prefix.matched != containers.count,
+                   nonblank(prefix.position) || containers.dropFirst(prefix.matched).contains(where: { $0.isQuote }) {
+                    return emit(.endCodeBlock, raw, raw) ? raw : nil
+                }
+                if let (lineEnd, following) = closingFence(prefix.position, fence) {
+                    return emit(.endCodeBlock, prefix.position, lineEnd) ? following : nil
+                }
+                var p = prefix.position, indent = 0
+                while p < end, indent < fence.indent, source[p] == " " { p = after(p); indent += 1 }
+                var chunkStart = p, text = ""
+                while p < end, !isNewline(source[p]) {
+                    text.append(source[p]); p = after(p)
+                    if text.utf8.count >= 256 {
+                        guard emit(.codeText(text), chunkStart, p) else { return nil }
+                        text = ""; chunkStart = p
+                    }
+                }
+                if !text.isEmpty, !emit(.codeText(text), chunkStart, p) { return nil }
+                let next = p < end ? after(p) : p
+                guard emit(.codeText("\n"), p, next) else { return nil }
+                raw = next
+            }
+            return emit(.endCodeBlock, end, end) ? end : nil
+        }
+
         // Match only the current line's container prefix. A quote resets the
         // column count; list indentation is measured within that quote.
         func matchPrefix(_ raw: String.Index) -> (position: String.Index, column: Int, matched: Int) {
@@ -260,7 +330,7 @@ public enum MarkdownParser {
             let prefix = matchPrefix(start)
             let position = prefix.position
             guard nonblank(position), underline(start) == nil, atxOpening(position) == nil,
-                  quoteOpening(position) == nil, thematicBreak(position) == nil else { return false }
+                  quoteOpening(position) == nil, thematicBreak(position) == nil, fenceOpening(position) == nil else { return false }
             if let marker = listMarker(position, column: prefix.column), marker.indent <= prefix.column + 3 {
                 let inList = containers.contains { !$0.isQuote }
                 if inList || (!marker.empty && (!marker.ordered || marker.start == 1)) { return false }
@@ -358,6 +428,27 @@ public enum MarkdownParser {
             }
         }
 
+        func codeSpan(_ start: String.Index) -> (String, String.Index)? {
+            var p = start, count = 0, budget = 4096
+            while p < limit, source[p] == "`" { count += 1; p = after(p) }
+            let content = p
+            while p < limit, budget > 0, !isNewline(source[p]) {
+                if source[p] != "`" { p = after(p); budget -= 1; continue }
+                let close = p
+                var length = 0
+                while p < limit, source[p] == "`" { length += 1; p = after(p) }
+                if length == count {
+                    var text = String(source[content..<close])
+                    if text.first == " ", text.last == " ", text.contains(where: { $0 != " " }) {
+                        text.removeFirst(); text.removeLast()
+                    }
+                    return (text, p)
+                }
+                budget -= length
+            }
+            return nil
+        }
+
         // Resolve delimiter pairs only within the current block, and only
         // after the first potential opener. Plain text still streams in
         // bounded chunks, and a consumer can stop before any lookahead.
@@ -394,6 +485,16 @@ public enum MarkdownParser {
                     prior = escaped
                     p = isNewline(escaped) ? contentStart(after(next)) : after(next)
                     continue
+                }
+                if char == "`" {
+                    if let (text, finish) = codeSpan(p), link.map({ finish <= $0.match.labelEnd }) ?? true {
+                        events[p] = (.inlineCode(text), finish)
+                        p = finish; prior = "`"; continue
+                    }
+                    // Do not reconsider the suffix of an unmatched run.
+                    p = next
+                    while p < limit, source[p] == "`" { p = after(p) }
+                    prior = "`"; continue
                 }
                 if char == "!", next < limit, source[next] == "[",
                    let match = LinkSyntax.inline(source, at: next, limit: link?.match.labelEnd ?? limit) {
@@ -529,7 +630,13 @@ public enum MarkdownParser {
                     if index < end, isNewline(source[index]) { index = after(index) }
                     continue
                 }
-                if !taskParagraph, let rule = thematicBreak(index) {
+                let opening = taskParagraph ? nil : atxOpening(index)
+                if opening == nil, !taskParagraph, let fence = fenceOpening(index) {
+                    guard let following = scanFence(fence, at: index) else { return false }
+                    index = following
+                    continue
+                }
+                if opening == nil, !taskParagraph, let rule = thematicBreak(index) {
                     guard emit(.thematicBreak, index, rule.lineEnd) else { return false }
                     index = rule.following
                     continue
@@ -538,7 +645,7 @@ public enum MarkdownParser {
                 inlinePlan = nil
                 previous = nil
                 textStart = index
-                if !taskParagraph, let opening = atxOpening(index) {
+                if let opening {
                     guard emit(.beginHeading(level: opening.level), index, opening.contentStart) else { return false }
                     let ending = atxEnding(opening.contentStart)
                     heading = (opening.level, ending.contentEnd, ending.lineEnd, ending.following)
@@ -600,7 +707,7 @@ public enum MarkdownParser {
                     index = following
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" || escaped == ">" || escaped == "(" || escaped == "<" || escaped == ":" || escaped == "!" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" || escaped == ">" || escaped == "(" || escaped == "<" || escaped == ":" || escaped == "!" || escaped == "`" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -613,7 +720,7 @@ public enum MarkdownParser {
 
             if inlinePlan == nil, (
                 ((char == "*" || char == "_" || char == "~") && previous != char) ||
-                char == "[" || (char == "!" && next < limit && source[next] == "[") ||
+                char == "`" || char == "[" || (char == "!" && next < limit && source[next] == "[") ||
                 ((char == "h" || char == "H") && LinkSyntax.boundary(previous) && LinkSyntax.httpPrefix(source, at: index, limit: limit)) ||
                 (char == "<" && next < limit && LinkSyntax.httpPrefix(source, at: next, limit: limit))
             ) {
@@ -662,6 +769,7 @@ enum MarkdownDocumentBuilder {
             else { lists[lists.count - 1].item.append(block) }
         }
         var inlines: [MarkdownInline] = []
+        var code: (language: String?, text: String)?
         var link: (destination: String, title: String?, outer: [MarkdownInline])?
         var formats = ActiveFormats()
         var text = ""
@@ -714,6 +822,13 @@ enum MarkdownDocumentBuilder {
                     inlines.append(.link(destination: active.destination, title: active.title, label: label))
                 }
                 link = nil
+            case .beginCodeBlock(let language): code = (language, "")
+            case .codeText(let value): if code != nil { code!.text += value }
+            case .endCodeBlock:
+                if let active = code { append(MarkdownBlock([], kind: .codeBlock(language: active.language, text: active.text))) }
+                code = nil
+            case .inlineCode(let value):
+                flush(); inlines.append(.code(value, style: formats.style))
             case .image(let destination, let title, let alt, _):
                 flush()
                 inlines.append(.image(destination: destination, title: title, alt: alt, style: formats.style))

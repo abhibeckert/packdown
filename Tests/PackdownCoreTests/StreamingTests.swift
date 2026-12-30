@@ -239,3 +239,20 @@ private struct MeasuredSource: Collection {
     }
     #expect(seen)
 }
+
+@Test func fencedCodeCanStopBeforeItsBodyAndIncludesExactText() {
+    let source = "```swift\n" + String(repeating: "x", count: 100_000) + "\n```"
+    let reads = Reads()
+    let completed = MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { event in
+        #expect(event.kind == .beginCodeBlock(language: "swift"))
+        return false
+    }
+    #expect(!completed)
+    #expect(reads.count < 100)
+    var text = ""
+    MarkdownParser.stream("~~~\r\n  a  \r\n\r\n\tb\r\n~~~") { event in
+        if case .codeText(let part) = event.kind { text += part }
+        return true
+    }
+    #expect(text == "  a  \n\n\tb\n")
+}

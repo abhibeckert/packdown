@@ -85,6 +85,75 @@ function automaticLink(chars,start,before,counts){
     return safeURL(url)?{url,finish:p+(angled?1:0)}:null;
 }
 
+function inlineCode(chars,start,limit) {
+    let p=start;
+    while(p<limit&&chars[p]==='\x60')p++;
+    const count=p-start,content=p,end=Math.min(limit,p+4096);
+    while(p<end&&chars[p]!=='\n'){
+        if(chars[p]!=='\x60'){p++;continue;}
+        const close=p;
+        while(p<limit&&chars[p]==='\x60')p++;
+        if(p-close===count){
+            let text=chars.slice(content,close).join('');
+            if(text.startsWith(' ')&&text.endsWith(' ')&&/[^ ]/.test(text))text=text.slice(1,-1);
+            return {text,finish:p};
+        }
+    }
+    return null;
+}
+
+function highlightLine(line){
+    const chars=graphemes(line),n=chars.length;
+    const digit=c=>c!=null&&/^[0-9]$/.test(c), word=c=>c!=null&&/^[\p{L}\p{N}_]/u.test(c);
+    let p=0,previous,html='';
+    while(p<n){
+        const start=p,c=chars[p];let kind;
+        if(['"',"'","\x60"].includes(c)){
+            p++;
+            while(p<n){const d=chars[p++];if(d===c)break;if(d==='\\'&&p<n)p++;}
+            kind='string';previous=c;
+        }else if(digit(c)&&!word(previous)){
+            p++;
+            if(c==='0'&&/^[xXbBoO]$/.test(chars[p]??'')){
+                const prefix=chars[p++].toLowerCase(),begin=p;
+                const valid=prefix==='x'?/^[0-9a-fA-F]$/:prefix==='b'?/^[01]$/:/^[0-7]$/;
+                while(p<n&&valid.test(chars[p]))p++;
+                if(p===begin)p=start+1;
+            }else{
+                while(digit(chars[p]))p++;
+                if(chars[p]==='.'&&digit(chars[p+1])){p++;while(digit(chars[p]))p++;}
+                if(chars[p]==='e'||chars[p]==='E'){
+                    let q=p+1;if(chars[q]==='+'||chars[q]==='-')q++;
+                    if(digit(chars[q])){while(digit(chars[q]))q++;p=q;}
+                }
+            }
+            if(!word(chars[p]))kind='number';
+            previous=chars[p-1];
+        }else{p++;previous=c;}
+        const text=escapeHTML(chars.slice(start,p).join(''));
+        html+=kind?'<span class="packdown-code-'+kind+'">'+text+'</span>':text;
+    }
+    return html;
+}
+function fenceOpening(line){
+    const m=/^( {0,3})(\x60{3,}|~{3,})(.*)$/.exec(line);
+    if(!m||m[2][0]==='\x60'&&m[3].includes('\x60'))return null;
+    const lang=m[3].trim().split(/\s+/)[0];
+    return {marker:m[2][0],count:m[2].length,indent:m[1].length,language:/^[A-Za-z0-9_+-]{1,64}$/.test(lang)?lang:'',lines:[]};
+}
+function fenceClosing(line,code){
+    const m=/^ {0,3}(\x60+|~+)[ \t]*$/.exec(line);
+    return m&&m[1][0]===code.marker&&m[1].length>=code.count;
+}
+function renderCode(code){
+    let html='<pre><code'+(code.language?' class="language-'+code.language+'"':'')+'>';
+    for(const line of code.lines){
+        const [,indent]=indentation(line);
+        html+='<span class="packdown-code-line"'+(indent?' style="--packdown-indent:'+indent+'"':'')+'>'+highlightLine(line)+'\n</span>';
+    }
+    return html+'</code></pre>';
+}
+
 function renderBlock(source, level = 0, plain = false) {
     const tag = level ? "h" + level : "p";
     const chars = graphemes(source);
@@ -100,6 +169,11 @@ function renderBlock(source, level = 0, plain = false) {
         if(link&&p===link.labelEnd){
             while(pending.length>link.floor)counts[pending.pop().char]--;
             events.set(p,['end',link.finish-p]);p=link.finish;link=null;continue;
+        }
+        if(char==='\x60'){
+            const m=inlineCode(chars,p,link?.labelEnd??n);
+            if(m){events.set(p,['code',m.text,m.finish-p]);p=m.finish;continue;}
+            p++;while(chars[p]==='\x60')p++;continue;
         }
         if(char==='!'&&chars[p+1]==='['){
             const m=inlineLink(chars,p+1,link?.labelEnd??n);
@@ -170,14 +244,14 @@ function renderBlock(source, level = 0, plain = false) {
             if (next === '\n') {
                 buffer += plain?' ':'<br>'; flush(); i += 2; continue;
             }
-            if ('*_~\\#-=+.()[]><:!'.includes(next)) {
+            if ('*_~\\#-=+.()[]><:!\x60'.includes(next)) {
                 buffer += plain?next:(escapes[next] ?? next); i += 2; continue;
             }
         }
         if (events.has(i)) {
             flush();
             const [style, delta, length, extra, alt] = events.get(i);
-            if(style==='image'){
+            if(style==='code'){syncStyles();html+=plain?delta:'<code>'+escapeHTML(delta)+'</code>';i+=length;}else if(style==='image'){
                 syncStyles();html+=plain?alt:'<img src="'+escapeHTML(delta)+'" alt="'+escapeHTML(alt)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;
             }else if(typeof style==='string'){
                 while(nesting.length)html+='</'+tags[nesting.pop()]+'>';
@@ -235,7 +309,7 @@ const nonblank = line => /[^ \t]/.test(line);
 export function renderMarkdown(source) {
     if (typeof source !== 'string') throw new TypeError('Markdown must be a string.');
     const output = [], lists = [];
-    let lines = [], blank = false, taskParagraph = false;
+    let lines = [], blank = false, taskParagraph = false, code=null;
     const top = () => lists.at(-1);
     const append = (html,paragraph=false) => (top()?.item ?? output).push([html,paragraph]);
     const flush = (level = 0) => {
@@ -315,7 +389,19 @@ export function renderMarkdown(source) {
             return [line,false];
         }
     };
-    for (const raw of source.split(/\r\n|\r|\n/)) {
+    const physical=source.split(/\r\n|\r|\n/);
+    if(physical.at(-1)==='')physical.pop();
+    for (const raw of physical) {
+        if(code){
+            const [line,,matched]=match(raw);
+            if(matched<lists.length&&(nonblank(line)||lists.slice(matched).some(f=>f.quote))){
+                append(renderCode(code));code=null;
+            }else{
+                if(fenceClosing(line,code)){append(renderCode(code));code=null;}
+                else {let i=0;while(i<code.indent&&line[i]===' ')i++;code.lines.push(line.slice(i));}
+                continue;
+            }
+        }
         if (!nonblank(raw)) {flush();closeMissingQuote(0);blank=!!top();continue;}
         if(lines.length){
             const [adjusted,column,matched]=match(raw);
@@ -323,17 +409,19 @@ export function renderMarkdown(source) {
             if(underline&&!taskParagraph){flush(underline[1][0]==='='?1:2);continue;}
             const m=markerAt(adjusted,column);
             const interrupts=m&&m.indent<=column+3&&(lists.some(f=>!f.quote)||(!m.empty&&(!m.ordered||m.start===1)));
-            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!interrupts){lines.push(adjusted);continue;}
+            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!fenceOpening(adjusted)&&!interrupts){lines.push(adjusted);continue;}
             flush();
         }
         taskParagraph=false;
         const [line,empty]=startBlock(raw);
         if(empty)continue;
+        if(!taskParagraph&&(code=fenceOpening(line)))continue;
         if(!taskParagraph&&rule(line)){append('<hr>');continue;}
         const heading=taskParagraph?null:atx(line);
         if(heading)append(renderBlock(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''),heading[1].length));
         else lines.push(line);
     }
+    if(code)append(renderCode(code));
     flush();
     while(top())closeContainer();
     return output.map(([html])=>html).join('\n');

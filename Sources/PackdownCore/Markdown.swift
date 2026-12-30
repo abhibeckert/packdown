@@ -29,10 +29,11 @@ public enum MarkdownInline: Equatable, Sendable {
     case softBreak(style: MarkdownStyle)
     indirect case link(destination: String, title: String?, label: [MarkdownInline])
     case image(destination: String, title: String?, alt: String, style: MarkdownStyle)
+    case code(String, style: MarkdownStyle)
 
     public var style: MarkdownStyle {
         switch self {
-        case .text(_, let style), .hardBreak(let style), .softBreak(let style), .image(_, _, _, let style): style
+        case .text(_, let style), .hardBreak(let style), .softBreak(let style), .image(_, _, _, let style), .code(_, let style): style
         case .link(_, _, let label): label.dropFirst().reduce(label.first?.style ?? []) { $0.intersection($1.style) }
         }
     }
@@ -40,6 +41,7 @@ public enum MarkdownInline: Equatable, Sendable {
     func removing(_ style: MarkdownStyle) -> Self {
         switch self {
         case .text(let text, let formats): .text(text, style: formats.subtracting(style))
+        case .code(let text, let formats): .code(text, style: formats.subtracting(style))
         case .hardBreak(let formats): .hardBreak(style: formats.subtracting(style))
         case .softBreak(let formats): .softBreak(style: formats.subtracting(style))
         case .link(let destination, let title, let label):
@@ -102,12 +104,19 @@ public struct MarkdownBlock: Equatable, Sendable {
         indirect case list(MarkdownList)
         indirect case blockquote([MarkdownBlock])
         case thematicBreak
+        case codeBlock(language: String?, text: String)
     }
 
     public let kind: Kind
     public let inlines: [MarkdownInline]
 
     public init(_ inlines: [MarkdownInline], kind: Kind = .paragraph) {
+        if case .codeBlock(let language, let text) = kind {
+            self.kind = .codeBlock(language: MarkdownCode.language(language),
+                text: text.isEmpty || text.hasSuffix("\n") ? text : text + "\n")
+            self.inlines = []
+            return
+        }
         self.kind = kind
         if case .heading(let level) = kind {
             precondition((1...6).contains(level))
@@ -180,11 +189,12 @@ public struct MarkdownDocument: Equatable, Sendable {
                 .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
         }
         if case .thematicBreak = block.kind { return "---" }
+        if case .codeBlock(let language, let text) = block.kind { return MarkdownCode.fencedMarkdown(text, language: language) }
         let result = renderInlines(block.inlines)
         switch block.kind {
         case .paragraph:
             return protectBlockSyntax(result)
-        case .list, .blockquote, .thematicBreak:
+        case .list, .blockquote, .thematicBreak, .codeBlock:
             return "" // handled above
         case .heading(let level):
             if level <= 2, result.contains("\n") {
@@ -217,6 +227,8 @@ public struct MarkdownDocument: Equatable, Sendable {
             switch inline {
             case .text(let value, _):
                 result += escapeMarkdown(value, protectURLs: !insideLink)
+            case .code(let text, _):
+                result += MarkdownCode.inlineMarkdown(text)
             case .hardBreak:
                 result += "  \n"
             case .softBreak:
@@ -306,7 +318,7 @@ public struct MarkdownDocument: Equatable, Sendable {
                output.suffix(5).lowercased().hasSuffix("http") || output.suffix(5).lowercased().hasSuffix("https") {
                 output += "\\"
             }
-            if character == "\\" || character == "*" || character == "_" || character == "~" || character == "[" || character == "]" { output += "\\" }
+            if character == "\\" || character == "*" || character == "_" || character == "~" || character == "[" || character == "]" || character == "`" { output += "\\" }
             output.append(character)
         }
         return output

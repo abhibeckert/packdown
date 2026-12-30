@@ -240,14 +240,14 @@
     "name" : "HTML in bold"
   },
   {
-    "html" : "<h2>Title</h2>\n<ul>\n<li>Item</li>\n</ul>\n<blockquote>\n<p>Quote</p>\n</blockquote>\n<p>`code` <a href=\"https://example.org\">link</a></p>",
+    "html" : "<h2>Title</h2>\n<ul>\n<li>Item</li>\n</ul>\n<blockquote>\n<p>Quote</p>\n</blockquote>\n<p><code>code</code> <a href=\"https://example.org\">link</a></p>",
     "markdown" : "## Title\n- Item\n> Quote\n\n`code` [link](https://example.org)",
-    "name" : "Heading followed by lists, quotes and unsupported inline syntax"
+    "name" : "Heading followed by lists, quotes, inline code and links"
   },
   {
-    "html" : "<p>```swift let x = 1 ```</p>",
+    "html" : "<pre><code class=\"language-swift\"><span class=\"packdown-code-line\">let x = <span class=\"packdown-code-number\">1</span>\n</span></code></pre>",
     "markdown" : "```swift\nlet x = 1\n```",
-    "name" : "Fenced code remains literal"
+    "name" : "Fenced Swift code with number highlighting"
   },
   {
     "html" : "<p><a href=\"https://example.org?a=1&amp;b=2\">&lt;a&gt;</a></p>",
@@ -1569,5 +1569,90 @@
     "name": "Combined quote in link title is escaped",
     "markdown": "[Link](/page 'x\"́ onclick=\"not code')",
     "html": "<p><a href=\"/page\" title=\"x&quot;́ onclick=&quot;not code\">Link</a></p>"
+  },
+  {
+    "name": "Inline code is literal and unhighlighted",
+    "markdown": "A `42 \"hi\" **bold** <x> &` B",
+    "html": "<p>A <code>42 &quot;hi&quot; **bold** &lt;x&gt; &amp;</code> B</p>"
+  },
+  {
+    "name": "Inline code prevents accidental URL links",
+    "markdown": "`https://example.org`",
+    "html": "<p><code>https://example.org</code></p>"
+  },
+  {
+    "name": "Backtick inside longer code span",
+    "markdown": "``a`b``",
+    "html": "<p><code>a`b</code></p>"
+  },
+  {
+    "name": "Padded code span",
+    "markdown": "` a ` and `  `",
+    "html": "<p><code>a</code> and <code>  </code></p>"
+  },
+  {
+    "name": "Inline code within formatted text",
+    "markdown": "**Use `x` now**",
+    "html": "<p><strong>Use <code>x</code> now</strong></p>"
+  },
+  {
+    "name": "Escaped literal backtick",
+    "markdown": "\\`not code`",
+    "html": "<p>`not code`</p>"
+  },
+  {
+    "name": "Fenced strings and numbers with exact indentation",
+    "markdown": "```swift\n    let x = 42\n\tlet s = \"hi\"\n```",
+    "html": "<pre><code class=\"language-swift\"><span class=\"packdown-code-line\" style=\"--packdown-indent:4\">    let x = <span class=\"packdown-code-number\">42</span>\n</span><span class=\"packdown-code-line\" style=\"--packdown-indent:4\">\tlet s = <span class=\"packdown-code-string\">&quot;hi&quot;</span>\n</span></code></pre>"
+  },
+  {
+    "name": "Generic numeric and string tokens",
+    "markdown": "~~~\nx1 123abc 0xFF 0b10 3.14e2 -5 \"123\"\n~~~",
+    "html": "<pre><code><span class=\"packdown-code-line\">x1 123abc <span class=\"packdown-code-number\">0xFF</span> <span class=\"packdown-code-number\">0b10</span> <span class=\"packdown-code-number\">3.14e2</span> -<span class=\"packdown-code-number\">5</span> <span class=\"packdown-code-string\">&quot;123&quot;</span>\n</span></code></pre>"
+  },
+  {
+    "name": "Code blank lines and spaces",
+    "markdown": "```\n  a  \n\n    b\n```",
+    "html": "<pre><code><span class=\"packdown-code-line\" style=\"--packdown-indent:2\">  a  \n</span><span class=\"packdown-code-line\">\n</span><span class=\"packdown-code-line\" style=\"--packdown-indent:4\">    b\n</span></code></pre>"
+  },
+  {
+    "name": "Fence escapes HTML and suppresses Markdown",
+    "markdown": "```html\n<script> **bold** [link](/x) ![img](/x)\n```",
+    "html": "<pre><code class=\"language-html\"><span class=\"packdown-code-line\">&lt;script&gt; **bold** [link](/x) ![img](/x)\n</span></code></pre>"
+  },
+  {
+    "name": "Unclosed fence preserves code and terminal newline",
+    "markdown": "```\nlet x = 1",
+    "html": "<pre><code><span class=\"packdown-code-line\">let x = <span class=\"packdown-code-number\">1</span>\n</span></code></pre>"
+  },
+  {
+    "name": "Tilde fence and longer closer",
+    "markdown": "~~~text\n\"hi\"\n~~~~",
+    "html": "<pre><code class=\"language-text\"><span class=\"packdown-code-line\"><span class=\"packdown-code-string\">&quot;hi&quot;</span>\n</span></code></pre>"
+  },
+  {
+    "name": "Empty fenced block",
+    "markdown": "```\n```",
+    "html": "<pre><code></code></pre>"
+  },
+  {
+    "name": "Fence inside quote",
+    "markdown": "> ```\n> 1\n> ```\n\nOutside",
+    "html": "<blockquote>\n<pre><code><span class=\"packdown-code-line\"><span class=\"packdown-code-number\">1</span>\n</span></code></pre>\n</blockquote>\n<p>Outside</p>"
+  },
+  {
+    "name": "Fence inside list",
+    "markdown": "- ```\n  1\n  ```\n- After",
+    "html": "<ul>\n<li>\n<pre><code><span class=\"packdown-code-line\"><span class=\"packdown-code-number\">1</span>\n</span></code></pre>\n</li>\n<li>After</li>\n</ul>"
+  },
+  {
+    "name": "Code fence language is sanitized",
+    "markdown": "```foo\"bad\n42\n```",
+    "html": "<pre><code><span class=\"packdown-code-line\"><span class=\"packdown-code-number\">42</span>\n</span></code></pre>"
+  },
+  {
+    "name": "Fence indentation strips only opener indentation",
+    "markdown": "  ```x\n    12\n  ```",
+    "html": "<pre><code class=\"language-x\"><span class=\"packdown-code-line\" style=\"--packdown-indent:2\">  <span class=\"packdown-code-number\">12</span>\n</span></code></pre>"
   }
 ]

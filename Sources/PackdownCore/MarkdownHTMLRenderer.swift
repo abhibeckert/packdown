@@ -19,6 +19,10 @@ public enum MarkdownHTMLRenderer {
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough: formats.apply(event.kind)
             case .beginLink(let destination, let title): writer.beginLink(destination, title: title)
             case .endLink: writer.endLink()
+            case .beginCodeBlock(let language): writer.beginCode(language)
+            case .codeText(let value): writer.appendCode(value)
+            case .endCodeBlock: writer.endCode()
+            case .inlineCode(let value): writer.append(.code(value, style: formats.style))
             case .image(let destination, let title, let alt, _):
                 writer.append(.image(destination: destination, title: title, alt: alt, style: formats.style))
             case .automaticLink(let url):
@@ -60,6 +64,7 @@ public enum MarkdownHTMLRenderer {
         var output = ""
         var content = ""
         var nesting = InlineNesting()
+        var code: (language: String?, text: String)?
         var lists: [ListFrame] = []
 
         mutating func render(_ block: MarkdownBlock) {
@@ -77,10 +82,51 @@ public enum MarkdownHTMLRenderer {
                 endQuote()
             } else if case .thematicBreak = block.kind {
                 addBlock(RenderedBlock(html: "<hr>", paragraph: false))
+            } else if case .codeBlock(let language, let text) = block.kind {
+                addBlock(RenderedBlock(html: Self.renderCode(text, language: language), paragraph: false))
             } else {
                 for inline in block.inlines { append(inline) }
                 endBlock(block.kind)
             }
+        }
+
+        mutating func beginCode(_ language: String?) {
+            code = (language, "")
+        }
+
+        mutating func appendCode(_ text: String) { code?.text += text }
+
+        mutating func endCode() {
+            if let active = code {
+                addBlock(RenderedBlock(html: Self.renderCode(active.text, language: active.language), paragraph: false))
+            }
+            code = nil
+        }
+
+        static func renderCode(_ text: String, language: String?) -> String {
+            var html = "<pre><code"
+            if let language = MarkdownCode.language(language) { html += " class=\"language-" + language + "\"" }
+            html += ">"
+            if !text.isEmpty {
+                var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+                if lines.last?.isEmpty == true { lines.removeLast() }
+                for line in lines {
+                    let value = String(line)
+                    html += "<span class=\"packdown-code-line\""
+                    let indent = MarkdownCode.indentation(value)
+                    if indent > 0 { html += " style=\"--packdown-indent:\(indent)\"" }
+                    html += ">"
+                    var p = value.startIndex
+                    for token in MarkdownCode.tokens(value) {
+                        html += escaped(String(value[p..<token.range.lowerBound]))
+                        html += "<span class=\"packdown-code-" + token.kind.rawValue + "\">" +
+                            escaped(String(value[token.range])) + "</span>"
+                        p = token.range.upperBound
+                    }
+                    html += escaped(String(value[p...])) + "\n</span>"
+                }
+            }
+            return html + "</code></pre>"
         }
 
         mutating func beginQuote() {
@@ -154,7 +200,7 @@ public enum MarkdownHTMLRenderer {
                 content = String(content.drop(while: { $0 == " " || $0 == "\t" }).reversed()
                     .drop(while: { $0 == " " || $0 == "\t" }).reversed())
                 addBlock(RenderedBlock(html: "<" + tag + ">" + content + "</" + tag + ">", paragraph: false))
-            case .list, .blockquote, .thematicBreak: break
+            case .list, .blockquote, .thematicBreak, .codeBlock: break
             }
             content = ""
         }
@@ -226,6 +272,7 @@ public enum MarkdownHTMLRenderer {
                     if let title { content += " title=\"" + Self.escaped(title) + "\"" }
                     content += ">"
                 } else { Self.appendEscaped(alt, to: &content) }
+            case .code(let value, _): content += "<code>" + Self.escaped(value) + "</code>"
             case .hardBreak: content += "<br>"
             case .softBreak: content += " "
             }

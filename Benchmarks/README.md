@@ -104,5 +104,19 @@ switches than the preceding measurement, so timings are indicative.
 
 Peak process RSS: 8,011,776 bytes (7.64 MiB), including the benchmark harness.
 
+## 30 December 2026 — inline and fenced code
+
+Same host, compiler, fixture and optimized build; 81% CPU idle before the
+run, no concurrent builds or tests, no thermal or performance warnings.
+The unchanged fixture measures ordinary Markdown overhead, not highlighting.
+
+| Input bytes | Iterations | Parse median / p95 | HTML median / p95 | Direct HTML median / p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 926 | 100 | 0.218 / 0.302 ms | 0.064 / 0.087 ms | 0.268 / 0.365 ms |
+| 11,598 | 60 | 1.495 / 1.571 ms | 0.432 / 0.456 ms | 1.840 / 1.922 ms |
+| 115,998 | 25 | 15.011 / 15.768 ms | 4.328 / 4.561 ms | 18.462 / 19.375 ms |
+
+Peak process RSS: 8,388,608 bytes (8 MiB), including the benchmark harness.
+
 Run `Tools/benchmark.sh` separately from correctness tests. Compare like
 measurements and record the platform, compiler, fixture and build configuration.

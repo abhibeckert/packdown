@@ -56,6 +56,15 @@ function formatIcon(action) {
     return svg;
 }
 
+const codeHighlights=new Map();
+function publishCodeHighlights(){
+    if(!globalThis.CSS?.highlights||!globalThis.Highlight)return;
+    for(const field of codeHighlights.keys())if(!field.isConnected)codeHighlights.delete(field);
+    for(const kind of ['string','number']){
+        CSS.highlights.set('packdown-code-'+kind,new Highlight(...[...codeHighlights.values()].flatMap(value=>value[kind])));
+    }
+}
+
 function linkIcon() {
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
     svg.setAttribute('viewBox','0 0 90 68');svg.setAttribute('data-markdown-format-icon','');
@@ -193,6 +202,30 @@ export class PackdownEditor extends HTMLElement {
                 border-inline-start:3px solid color-mix(in srgb,currentColor 35%,transparent);
             }
             packdown-editor [data-markdown-editor] blockquote > :last-child {margin-block-end:0}
+            packdown-editor [data-markdown-editor] code {font-family:var(--markdown-code-font,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}
+            packdown-editor [data-markdown-editor] pre {
+                margin:0 0 var(--markdown-paragraph-margin,1em);padding:.6em;
+                background:color-mix(in srgb,currentColor 6%,transparent);border-radius:.3em;
+                font-family:var(--markdown-code-font,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);
+                white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;
+            }
+            packdown-editor [data-markdown-editor] pre code {white-space:pre-wrap;overflow-wrap:anywhere}
+            packdown-editor [data-markdown-editor] .packdown-code-line {
+                --packdown-indent:0;display:block;min-height:1em;white-space:pre-wrap;overflow-wrap:anywhere;
+                padding-inline-start:calc(var(--packdown-indent,0) * 1ch);
+                text-indent:calc(var(--packdown-indent,0) * -1ch);
+            }
+            packdown-editor [data-markdown-editor] .packdown-code-line:has(.packdown-code-line) {
+                display:contents;padding:0;text-indent:0;
+            }
+            packdown-editor [data-markdown-editor] .packdown-code-string,
+            packdown-editor ::highlight(packdown-code-string) {
+                color:var(--markdown-code-string-color,light-dark(#19652a,#a3d895));
+            }
+            packdown-editor [data-markdown-editor] .packdown-code-number,
+            packdown-editor ::highlight(packdown-code-number) {
+                color:var(--markdown-code-number-color,light-dark(#8c4800,#efbc80));
+            }
             packdown-editor [data-markdown-editor] a {color:var(--markdown-link-color,LinkText)}
             packdown-editor [data-markdown-editor] img {max-inline-size:100%;height:auto;cursor:pointer}
             packdown-editor [data-markdown-link-panel] {
@@ -603,6 +636,15 @@ export class PackdownEditor extends HTMLElement {
         this.linkPanel.addEventListener('input',event=>{event.stopPropagation();this.applyLink();});
         this.root.packdownUpdateLink=()=>this.updateLink();
         this.root.packdownAfterLink=()=>this.afterLink();
+        this.root.packdownPrepareCode=()=>this.prepareCode();
+        this.root.packdownRefreshCode=()=>this.refreshCode();
+        this.root.packdownCodeText=node=>this.codeText(node);
+        this.root.packdownFoundCodeToken=(start,end,kind)=>this.codeTokenRanges.push({start,end,kind});
+        this.root.packdownCodeKey=event=>this.codeKey(event);
+        this.root.packdownPasteCode=text=>this.pasteCode(text);
+        this.root.packdownFocusNewCode=()=>this.focusNewCode();
+        this.root.packdownAfterInlineCode=()=>this.afterInlineCode();
+        this.editor.addEventListener('copy',event=>this.copyCode(event));
         this.root.packdownFoundLink=(start,labelStart,labelEnd,end,url,title,automatic)=>{
             this.foundLink={start,labelStart,labelEnd,end,url,title,automatic};
         };
@@ -723,6 +765,7 @@ export class PackdownEditor extends HTMLElement {
     }
 
     disconnectedCallback() {
+        codeHighlights.delete(this);publishCodeHighlights();
         this.colorSchemeQuery?.removeEventListener('change', this.colorSchemeChanged);
         this.colorSchemeQuery = null;
         this.menuObserver?.disconnect();
@@ -1067,6 +1110,211 @@ export class PackdownEditor extends HTMLElement {
         const anchor=(node.nodeType===1?node:node.parentElement)?.closest('a');
         if(anchor&&this.editor.contains(anchor)){
             const range=document.createRange();range.setStartAfter(anchor);range.collapse(true);
+            selection.removeAllRanges();selection.addRange(range);
+        }
+    }
+
+    codeText(node) {
+        if(node.nodeType===3)return node.nodeValue??'';
+        if(node.nodeName==='BR')return node.hasAttribute('data-packdown-code-placeholder')?'':'\n';
+        let text='';
+        for(const child of node.childNodes){
+            const block=child.nodeName==='DIV'||child.nodeName==='P';
+            if(block&&text&&!text.endsWith('\n'))text+='\n';
+            text+=this.codeText(child);
+            if(block&&child.nextSibling&&!text.endsWith('\n'))text+='\n';
+        }
+        return text;
+    }
+
+    codeIndent(text) {
+        let columns=0;
+        for(const char of text){
+            if(char===' ')columns++;
+            else if(char==='\t')columns+=4-columns%4;
+            else break;
+        }
+        return columns;
+    }
+
+    codeMarkup(text) {
+        const container=document.createElement('div');
+        const lines=text.split('\n');
+        for(let i=0;i<lines.length;i++){
+            const span=document.createElement('span');span.className='packdown-code-line';
+            const indent=this.codeIndent(lines[i]);
+            if(indent)span.style.setProperty('--packdown-indent',indent);
+            span.textContent=lines[i]+(i<lines.length-1?'\n':'');
+            if(!span.textContent){
+                const br=document.createElement('br');br.dataset.packdownCodePlaceholder='';span.append(br);
+            }
+            container.append(span);
+        }
+        return container.innerHTML;
+    }
+
+    prepareCode() {
+        for(const code of this.editor.querySelectorAll('pre > code')){
+            // Isolate native editing to the code block: replacing all of its
+            // text must never delete the surrounding document or its PRE.
+            code.closest('pre').contentEditable='false';
+            code.contentEditable=this.editor.contentEditable;
+            code.spellcheck=false;
+            if(globalThis.CSS?.highlights&&globalThis.Highlight){
+                for(const mark of code.querySelectorAll('.packdown-code-string,.packdown-code-number'))mark.replaceWith(...mark.childNodes);
+            }
+            if(!code.childNodes.length)code.innerHTML=this.codeMarkup('');
+            else if(this.codeText(code).endsWith('\n')&&!code.querySelector('[data-packdown-code-placeholder]')){
+                code.insertAdjacentHTML('beforeend',this.codeMarkup(''));
+            }
+            const pre=code.closest('pre');
+            if(!pre.nextElementSibling)this.ensureCodeExit(pre);
+        }
+        this.refreshCode();
+    }
+
+    refreshCode() {
+        const ranges={string:[],number:[]};
+        for(const p of this.editor.querySelectorAll('p[data-packdown-code-exit]')){
+            if(p.textContent||p.querySelector('img,hr,ul,ol,pre,blockquote'))p.removeAttribute('data-packdown-code-exit');
+        }
+        for(const code of this.editor.querySelectorAll('pre > code')){
+            code.contentEditable=this.editor.contentEditable;
+            for(const line of code.querySelectorAll('.packdown-code-line')){
+                const indent=this.codeIndent(line.textContent);
+                if(indent)line.style.setProperty('--packdown-indent',indent);
+                else line.style.removeProperty('--packdown-indent');
+            }
+            if(!globalThis.CSS?.highlights||!globalThis.Highlight||!this.root.packdownCodeTokens)continue;
+            const text=this.codeText(code);
+            this.codeTokenRanges=[];
+            this.root.packdownCodeTokens(this.root,text);
+            for(const token of this.codeTokenRanges){
+                const a=this.codePoint(code,token.start),b=this.codePoint(code,token.end);
+                if(a&&b){const range=document.createRange();range.setStart(...a);range.setEnd(...b);ranges[token.kind].push(range);}
+            }
+        }
+        codeHighlights.set(this,ranges);publishCodeHighlights();
+    }
+
+    codePoint(code,offset) {
+        const walker=document.createTreeWalker(code,NodeFilter.SHOW_TEXT);
+        let node,remaining=offset,last=null;
+        while(node=walker.nextNode()){
+            last=node;
+            if(remaining<node.length)return [node,remaining];
+            remaining-=node.length;
+        }
+        const placeholder=[...code.querySelectorAll('[data-packdown-code-placeholder]')].at(-1);
+        if(remaining===0&&placeholder&&(!last||last.data.endsWith('\n')))return [placeholder.parentNode,0];
+        if(last)return [last,last.length];
+        const line=code.querySelector('.packdown-code-line')??code;
+        return [line,0];
+    }
+
+    codeSelection() {
+        const selection=window.getSelection();
+        if(!selection?.rangeCount)return null;
+        const range=selection.getRangeAt(0),closest=node=>(node.nodeType===1?node:node.parentElement)?.closest('pre > code');
+        const code=closest(range.startContainer);
+        if(!code||code!==closest(range.endContainer)||!this.editor.contains(code))return null;
+        const offset=(node,position)=>{
+            const before=document.createRange();before.selectNodeContents(code);before.setEnd(node,position);
+            return this.codeText(before.cloneContents()).length;
+        };
+        return {code,text:this.codeText(code),start:offset(range.startContainer,range.startOffset),end:offset(range.endContainer,range.endOffset)};
+    }
+
+    replaceCodeSelection(context,text,start=context.start,end=context.end,caret=start+text.length) {
+        const {code}=context;
+        const value=context.text.slice(0,start)+text+context.text.slice(end);
+        const selection=window.getSelection(),range=document.createRange();
+        code.focus();
+        range.selectNodeContents(code);selection.removeAllRanges();selection.addRange(range);
+        // One native undo transaction. Chromium can keep the original
+        // inline wrapper; CSS treats a wrapper of line spans as transparent.
+        document.execCommand('insertHTML',false,this.codeMarkup(value));
+        if(code.isConnected)selection.collapse(...this.codePoint(code,caret));
+        this.refreshCode();
+        return code;
+    }
+
+    ensureCodeExit(pre) {
+        if(pre.nextElementSibling?.tagName==='P')return pre.nextElementSibling;
+        const p=document.createElement('p');p.dataset.packdownCodeExit='';
+        p.append(document.createElement('br'));pre.after(p);return p;
+    }
+
+    codeKey(event) {
+        const context=this.codeSelection();
+        if(!context)return false;
+        const {code,text,start,end}=context;
+        if(event.key==='Tab'){
+            event.preventDefault();
+            if(event.shiftKey){
+                const lineStart=text.lastIndexOf('\n',start-1)+1;
+                const leading=/^(?:\t| {1,4})/.exec(text.slice(lineStart));
+                if(leading)this.replaceCodeSelection(context,'',lineStart,lineStart+leading[0].length,Math.max(lineStart,start-leading[0].length));
+            }else this.replaceCodeSelection(context,'\t');
+            return true;
+        }
+        if(event.key==='Enter'){
+            event.preventDefault();
+            const lineStart=text.lastIndexOf('\n',start-1)+1;
+            let lineEnd=text.indexOf('\n',start);if(lineEnd<0)lineEnd=text.length;
+            if(start===end&&/^ {0,3}(?:\x60{3,}|~{3,})[ \t]*$/.test(text.slice(lineStart,lineEnd))&&!text.slice(lineEnd).trim()){
+                const actual=this.replaceCodeSelection(context,'',lineStart,text.length,lineStart);
+                const pre=actual.closest('pre'),selection=window.getSelection(),range=document.createRange();
+                this.editor.focus();
+                range.selectNodeContents(this.ensureCodeExit(pre));range.collapse(true);
+                selection.removeAllRanges();selection.addRange(range);
+                return true;
+            }
+            this.replaceCodeSelection(context,'\n');
+            return true;
+        }
+        if(event.key==='Backspace'||event.key==='Delete'){
+            const from=start===end&&event.key==='Backspace'?Math.max(0,start-1):start;
+            const to=start===end&&event.key==='Delete'?Math.min(text.length,end+1):end;
+            if(text.slice(from,to).includes('\n')){
+                event.preventDefault();this.replaceCodeSelection(context,'',from,to,from);return true;
+            }
+        }
+        return false;
+    }
+
+    pasteCode(text) {
+        const context=this.codeSelection();
+        if(!context)return false;
+        this.replaceCodeSelection(context,text.replace(/\r\n|\r/g,'\n'));return true;
+    }
+
+    copyCode(event) {
+        const context=this.codeSelection();
+        if(!context||context.start===context.end||!event.clipboardData)return;
+        event.preventDefault();event.clipboardData.setData('text/plain',context.text.slice(context.start,context.end));
+    }
+
+    focusNewCode() {
+        const pre=this.editor.querySelector('pre[data-packdown-new-code]');
+        if(!pre)return;
+        pre.removeAttribute('data-packdown-new-code');
+        this.prepareCode();
+        const code=pre.querySelector('code');
+        if(code){code.focus();window.getSelection().collapse(...this.codePoint(code,0));}
+    }
+
+    afterInlineCode() {
+        const selection=window.getSelection();
+        const caret=this.editor.querySelector('[data-packdown-new-inline-caret]');
+        if(caret){
+            caret.removeAttribute('data-packdown-new-inline-caret');
+            selection.collapse(caret.firstChild,caret.firstChild.length);return;
+        }
+        const node=selection?.anchorNode;
+        const code=(node?.nodeType===1?node:node?.parentElement)?.closest('code');
+        if(code&&!code.closest('pre')){
+            const range=document.createRange();range.setStartAfter(code);range.collapse(true);
             selection.removeAllRanges();selection.addRange(range);
         }
     }
@@ -1501,6 +1749,7 @@ export class PackdownEditor extends HTMLElement {
         this.editor.setAttribute('aria-label', label);
         this.editor.dataset.renderTheme = this.getAttribute('render-theme') || '';
         this.editor.contentEditable = String(!disabled && !readonly && Boolean(this.active) && this.mode === 'rich');
+        for(const code of this.editor.querySelectorAll('pre > code'))code.contentEditable=this.editor.contentEditable;
         this.cleanTasks();
         this.sourceEditor.disabled = disabled;
         this.sourceEditor.readOnly = readonly;

@@ -10,6 +10,11 @@
         body > h1 { display: flex; align-items: center; gap: .5rem; }
         #renderer { overflow-wrap: anywhere; }
         #renderer img { max-inline-size: 100%; height: auto; }
+        #renderer code, #renderer pre { font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+        #renderer pre { padding: .6em; background: color-mix(in srgb,currentColor 6%,transparent); border-radius: .3em; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+        #renderer .packdown-code-line { display: block; min-height: 1em; padding-inline-start: calc(var(--packdown-indent,0)*1ch); text-indent: calc(var(--packdown-indent,0)*-1ch); white-space: pre-wrap; overflow-wrap: anywhere; }
+        #renderer .packdown-code-string { color: light-dark(#19652a,#a3d895); }
+        #renderer .packdown-code-number { color: light-dark(#8c4800,#efbc80); }
         #renderer blockquote { margin: 0 0 1em; padding-inline-start: 1em; border-inline-start: 3px solid color-mix(in srgb,currentColor 35%,transparent); }
         #renderer blockquote > :last-child { margin-block-end: 0; }
         #renderer hr { border: 0; border-block-start: 1px solid color-mix(in srgb,currentColor 45%,transparent); margin-block: 1em; }

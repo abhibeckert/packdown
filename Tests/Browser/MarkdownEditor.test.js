@@ -627,6 +627,76 @@ export function registerTests(test) {
         equal(f.editor.querySelector('img')?.getAttribute('src'),'/packdown.svg',f.editor.innerHTML);
         equal(f.output.value,'![Logo](/packdown.svg)');
     });
+    test('inline code is fixed-width and never syntax-highlighted', async context => {
+        const f=await fixture(context,'Inline `42 "hi" **bold**` and `https://example.org`.');
+        const code=f.editor.querySelector('code');
+        equal(code.textContent,'42 "hi" **bold**');
+        equal(code.querySelector('strong,span,a'),null);
+        equal(getComputedStyle(code).fontFamily.includes('monospace'),true);
+        equal(f.editor.querySelectorAll('a').length,0);
+    });
+    test('code blocks highlight strings and numbers while preserving exact clipboard text', async context => {
+        const source='```swift\n    let x = 42\n\tlet name = "hello"\n\n```';
+        const f=await fixture(context,source);
+        const code=f.editor.querySelector('pre > code');
+        const value='    let x = 42\n\tlet name = "hello"\n\n';
+        equal(code.textContent,value,code.innerHTML);
+        equal(code.className,'language-swift');
+        equal(CSS.highlights.get('packdown-code-string').size,1);
+        equal(CSS.highlights.get('packdown-code-number').size,1);
+        equal(f.output.value,source);
+        f.editor.focus();
+        const range=document.createRange();range.selectNodeContents(code);
+        const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+        const clipboard=new DataTransfer();const event=new ClipboardEvent('copy',{clipboardData:clipboard,bubbles:true,cancelable:true});
+        f.editor.dispatchEvent(event);equal(clipboard.getData('text/plain'),value);
+    });
+    test('wrapped code lines maintain their indentation without changing copyable text', async context => {
+        const line='    '+('abcdefghij '.repeat(12))+'tail';
+        const f=prototype('```\n'+line+'\n```');f.field.style.width='250px';context.mount(f.field);await f.mount();
+        const span=f.root.querySelector('.packdown-code-line');
+        const style=getComputedStyle(span);
+        equal(style.whiteSpace,'pre-wrap');
+        equal(Math.abs(parseFloat(style.paddingInlineStart)+parseFloat(style.textIndent))<.1,true);
+        equal(parseFloat(style.paddingInlineStart)>0,true);
+        const range=document.createRange();range.selectNodeContents(span);
+        const rects=[...range.getClientRects()].filter(r=>r.width>1);
+        equal(new Set(rects.map(r=>Math.round(r.top))).size>1,true);
+        equal(rects.slice(1).some(r=>r.left>=span.getBoundingClientRect().left+parseFloat(style.paddingInlineStart)-1),true);
+        equal(range.toString(),line+'\n');
+    });
+    test('typing backticks creates inline code and leaves the following text outside it', async context => {
+        const f=await fixture(context,'');
+        f.editor.focus();select(f.editor.querySelector('p'),0);
+        insert('`42');insert('`');await new Promise(resolve=>setTimeout(resolve,60));
+        equal(f.editor.querySelector('code')?.textContent,'42',f.editor.innerHTML);
+        insert(' after');equal(f.output.value,'`42` after',f.editor.innerHTML);
+    });
+    test('typing a fence creates a code block, Enter and paste preserve indentation and undo', async context => {
+        const f=prototype('');context.mount(f.field);await f.mount();
+        const editor=f.root.querySelector('[data-markdown-editor]');
+        editor.focus();select(editor.querySelector('p'),0);
+        insert('```swift');enter(editor);
+        let code=editor.querySelector('pre > code');equal(code?.className,'language-swift',editor.innerHTML);
+        insert('let x = 42');equal(f.field.value,'```swift\nlet x = 42\n```',editor.innerHTML);
+        enter(editor);insert('    next');
+        equal(f.field.value,'```swift\nlet x = 42\n    next\n```',editor.innerHTML);
+        equal(editor.querySelectorAll('pre').length,1);
+        const clipboard=new DataTransfer();clipboard.setData('text/plain','\n\t"string"\n  123');
+        editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:clipboard,bubbles:true,cancelable:true}));
+        equal(f.field.value,'```swift\nlet x = 42\n    next\n\t"string"\n  123\n```',editor.innerHTML);
+        document.execCommand('undo',false,'');
+        equal(f.field.value,'```swift\nlet x = 42\n    next\n```',editor.innerHTML);
+        code=editor.querySelector('pre > code');
+        equal(code?.textContent.includes('    next'),true);
+    });
+    test('typing a closing fence exits a rich code block', async context => {
+        const f=prototype('```\nabc\n```');context.mount(f.field);await f.mount();
+        const editor=f.root.querySelector('[data-markdown-editor]'),code=editor.querySelector('pre > code');
+        code.focus();window.getSelection().collapse(...f.field.codePoint(code,code.textContent.length));
+        insert('```');enter(editor);insert('After');
+        equal(f.field.value,'```\nabc\n```\n\nAfter',editor.innerHTML);
+    });
     test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
         const source = 'First  paragraph.\n\nSecond paragraph.';
         const f = await fixture(context,source);
