@@ -66,6 +66,86 @@ export function registerTests(test) {
         insert(' updated');
         equal(f.output.value, '# Title updated\n\n## Second **heading**\n\n###### Last\n\nBody. More');
     });
+    test('Headerless tables round trip and cells edit without inventing a header',async context=>{
+        const source='| A | B |\n| C | D |';
+        const f=await fixture(context,source);
+        const table=f.editor.querySelector('table');
+        equal(table.rows.length,2);equal(table.querySelectorAll('th').length,0);
+        equal(f.output.value,source);
+        f.editor.focus();select(table.rows[0].cells[0].firstChild,1);insert(' 1');
+        equal(f.output.value,'| A 1 | B |\n| C | D |');
+        f.editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));
+        const active=window.getSelection().anchorNode;
+        equal((active.nodeType===1?active:active.parentElement).closest('td'),table.rows[0].cells[1]);
+        insert('Next ');equal(f.output.value,'| A 1 | Next B |\n| C | D |');
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        document.dispatchEvent(new Event('selectionchange'));
+        equal(f.root.querySelector('[data-markdown-table-tools]').hasAttribute('data-active'),true);
+        equal(f.root.querySelector('[data-markdown-action=table]').disabled,true);
+        f.root.querySelector('[data-table-operation=header]').click();
+        equal(f.editor.querySelectorAll('th').length,2);
+        equal(f.output.value,'| A 1 | Next B |\n| --- | --- |\n| C | D |');
+        document.execCommand('undo',false,'');
+        equal(f.output.value,'| A 1 | Next B |\n| C | D |');
+    });
+    test('Table toolbar inserts headerless cells and edits structure and alignment',async context=>{
+        const f=await fixture(context,'');
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        f.editor.focus();select(f.editor.querySelector('p'),0);
+        const button=f.root.querySelector('[data-markdown-action=table]');button.click();
+        equal(f.editor.querySelectorAll('td').length,4);
+        equal(f.output.value,'|  |  |\n|  |  |');
+        insert('A');equal(f.output.value,'| A |  |\n|  |  |');
+        f.root.querySelector('[data-table-operation=column]').click();
+        equal(f.editor.querySelectorAll('td').length,6);
+        equal(f.output.value,'| A |  |  |\n|  |  |  |');
+        const alignment=f.root.querySelector('[data-table-operation=align-right]');alignment.click();
+        equal(alignment.getAttribute('aria-pressed'),'true');
+        equal(f.output.value,'| --- | ---: | --- |\n| A |  |  |\n|  |  |  |');
+        f.root.querySelector('[data-table-operation=row]').click();
+        equal(f.editor.querySelectorAll('tr').length,3);
+        f.root.querySelector('[data-table-operation=remove-row]').click();
+        equal(f.editor.querySelectorAll('tr').length,2);
+        f.root.querySelector('[data-table-operation=remove-column]').click();
+        equal(f.editor.querySelectorAll('td').length,4);
+        equal(f.output.value,'| A |  |\n|  |  |');
+    });
+    test('Table controls slide into an attached row without moving content or changing collapsed toolbar size',async context=>{
+        for(const width of ['600px','320px']){
+            const f=prototype('Before\n\n| A | B |\n| C | D |\n\nAfter');
+            f.field.style.width=width;context.mount(f.field);await f.mount();
+            const editor=f.root.querySelector('[data-markdown-editor]'),toolbar=f.root.querySelector('[data-markdown-toolbar]'),row=toolbar.querySelector('[data-markdown-table-tools]'),trigger=toolbar.querySelector('[data-markdown-action=menu]');
+            const settle=async()=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await Promise.allSettled(toolbar.getAnimations({subtree:true}).map(a=>a.finished));};
+            const choose=node=>{editor.focus();select(node,0);document.dispatchEvent(new Event('selectionchange'));};
+            const rect=node=>node.getBoundingClientRect();
+            choose(editor.querySelector('p').firstChild);trigger.click();await settle();
+            const initial=rect(toolbar),body=rect(editor),close=rect(trigger);
+            equal(rect(row).height,0);equal(row.inert,true);
+            choose(editor.querySelector('td').firstChild);await settle();
+            equal(row.inert,false);equal(row.querySelectorAll('button svg').length,9);
+            equal(Math.abs(rect(row).height-rect(trigger).height)<.2,true);
+            equal(Math.abs(rect(toolbar).height-initial.height-rect(row).height)<.2,true);
+            equal(Math.abs(rect(toolbar).width-initial.width)<.2,true);
+            equal(Math.abs(rect(editor).top-body.top)<.2,true);
+            equal(Math.abs(rect(trigger).right-close.right)<.2,true);
+            const buttons=[...row.querySelectorAll('button')];
+            equal(buttons.every(button=>rect(button).width>0&&rect(button).left>=rect(row).left-.2&&rect(button).right<=rect(row).right+.2),true);
+            trigger.click();await settle();equal(rect(row).height,0);equal(row.inert,true);
+            trigger.click();await settle();equal(row.inert,false);equal(rect(row).height>0,true);
+            choose(editor.querySelector('p').firstChild);await settle();
+            equal(rect(row).height,0);equal(row.inert,true);
+            equal(f.root.querySelector('[data-markdown-action=table]').disabled,false);
+        }
+    });
+    test('Typing a pipe row and Enter creates an editable headerless table',async context=>{
+        const f=await fixture(context,'');f.editor.focus();select(f.editor.querySelector('p'),0);
+        insert('| One | Two |');enter(f.editor);
+        equal(f.editor.querySelectorAll('td').length,2);
+        equal(f.output.value,'| One | Two |');
+        const cell=f.editor.querySelector('td');select(cell.firstChild,3);insert('!');
+        equal(f.output.value,'| One! | Two |');
+        document.execCommand('undo',false,'');equal(f.output.value,'| One | Two |');
+    });
     test('italic, bold italic, and strikethrough use only the attached toolbar', async context => {
         const f = await fixture(context,'Plain *italic* ***both*** ~~strike~~');
         const button = action => f.root.querySelector('[data-markdown-action='+action+']');

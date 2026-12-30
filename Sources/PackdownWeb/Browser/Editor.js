@@ -89,6 +89,42 @@ function imageIcon() {
     svg.append(path,sun);return svg;
 }
 
+function tableIcon() {
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 88 68');svg.setAttribute('data-markdown-format-icon','');
+    svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('d','M4 4H84V64H4Z M4 24H84 M4 44H84 M44 4V64');
+    path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','8');
+    svg.append(path);return svg;
+}
+
+function tableControlIcon(operation) {
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 96 68');svg.setAttribute('data-markdown-format-icon','');
+    svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+    const path=document.createElementNS(ns,'path');
+    const remove=operation.startsWith('remove');
+    if(operation==='row'||operation==='remove-row'){
+        path.setAttribute('d','M4 4H92V34H4Z M4 19H92 M48 4V34 M38 54H58'+(remove?'':' M48 44V64'));
+    }else if(operation==='column'||operation==='remove-column'){
+        path.setAttribute('d','M4 4H54V64H4Z M29 4V64 M4 34H54 M66 34H92'+(remove?'':' M79 21V47'));
+    }else if(operation==='header'){
+        path.setAttribute('d','M4 4H92V64H4Z M4 24H92 M4 44H92 M48 4V64');
+        const top=document.createElementNS(ns,'path');top.setAttribute('d','M4 4H92V24H4Z');top.setAttribute('fill','currentColor');svg.append(top);
+    }else if(operation==='remove'){
+        path.setAttribute('d','M12 14H84 M31 4H65 M22 14L27 64H69L74 14 M39 27V51 M57 27V51');
+    }else{
+        const widths=[88,48,72,56];
+        path.setAttribute('d',widths.map((w,i)=>{
+            const x=operation==='align-right'?92-w:operation==='align-center'?48-w/2:4;
+            return 'M'+x+' '+(5+i*17)+'H'+(x+w);
+        }).join(' '));
+    }
+    path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','8');
+    svg.append(path);return svg;
+}
+
 function listIcon(type) {
     const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
     svg.setAttribute('viewBox','0 0 100 68');
@@ -226,6 +262,9 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor ::highlight(packdown-code-number) {
                 color:var(--markdown-code-number-color,light-dark(#8c4800,#efbc80));
             }
+            packdown-editor [data-markdown-editor] table {border-collapse:collapse;margin-block:0 var(--markdown-paragraph-margin,1em);max-inline-size:100%;}
+            packdown-editor [data-markdown-editor] :is(td,th) {border:1px solid var(--markdown-table-border,color-mix(in srgb,currentColor 30%,transparent));padding:.25em .6em;min-inline-size:2em;vertical-align:top;text-align:start;white-space:pre-wrap}
+            packdown-editor [data-markdown-editor] th {font-weight:bold;background:var(--markdown-table-header-background,color-mix(in srgb,currentColor 6%,transparent))}
             packdown-editor [data-markdown-editor] a {color:var(--markdown-link-color,LinkText)}
             packdown-editor [data-markdown-editor] img {max-inline-size:100%;height:auto;cursor:pointer}
             packdown-editor [data-markdown-link-panel] {
@@ -292,14 +331,14 @@ export class PackdownEditor extends HTMLElement {
                 clip-path:inset(1px 1px 0 0 round 0 max(0px,calc(var(--markdown-border-radius,2px) - 2px)) 0 5px);
             }
             packdown-editor [data-markdown-toolbar][data-slow-motion] {--markdown-slide-duration:2000ms}
-            packdown-editor [data-markdown-toolbar] button[data-markdown-action] {
+            packdown-editor [data-markdown-toolbar] button:is([data-markdown-action],[data-table-operation]) {
                 display:inline-flex;align-items:center;justify-content:center;gap:.6em;
                 border:0;box-shadow:none;background:transparent;color:inherit;
                 font:inherit;line-height:1.2;min-width:0;margin:0;padding:0 .65rem;
                 box-sizing:border-box;height:var(--markdown-toolbar-row-height);
                 border-radius:3px;cursor:pointer;
             }
-            packdown-editor [data-markdown-toolbar] button[data-markdown-action]:disabled {
+            packdown-editor [data-markdown-toolbar] button:is([data-markdown-action],[data-table-operation]):disabled {
                 opacity:.45;cursor:default
             }
             /* The hit target remains attached to the same corner. It
@@ -336,6 +375,29 @@ export class PackdownEditor extends HTMLElement {
                 transition:padding-right var(--markdown-slide);
             }
             packdown-editor [data-markdown-menu][hidden] [data-markdown-menu-content] {padding-right:0}
+            /* A contextual second row belongs to the same attached toolbar.
+               It changes only the toolbar's height, never content geometry. */
+            packdown-editor [data-markdown-table-tools] {
+                display:flex;align-items:center;justify-content:stretch;width:100%;height:0;overflow:hidden;
+                transition:height var(--markdown-slide);box-sizing:border-box;contain:inline-size;
+            }
+            packdown-editor [data-markdown-menu]:not([hidden]) [data-markdown-table-tools][data-active] {
+                height:var(--markdown-toolbar-row-height);
+            }
+            packdown-editor [data-markdown-table-tools] button[data-table-operation] {
+                flex:1 1 0;min-width:0;width:0;padding:0;position:relative;isolation:isolate;
+            }
+            packdown-editor [data-markdown-table-tools] button > svg {max-width:calc(100% - 6px)}
+            packdown-editor [data-markdown-table-tools] button[aria-pressed]::before {
+                content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+                width:min(calc(128 * var(--markdown-mark-unit)),100%);height:calc(128 * var(--markdown-mark-unit));
+                border-radius:var(--markdown-frame-radius);background:var(--markdown-toolbar-color,ButtonText);
+                opacity:0;z-index:-1;pointer-events:none;transition:opacity 120ms ease;
+            }
+            packdown-editor [data-markdown-table-tools] button[aria-pressed=true]::before {opacity:1}
+            packdown-editor [data-markdown-table-tools] button[aria-pressed=true] > svg {color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface))}
+            packdown-editor [data-markdown-table-tools] button:focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+
             packdown-editor [data-markdown-actions] {
                 flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;
                 min-height:var(--markdown-toolbar-row-height);
@@ -345,7 +407,7 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-list-width:var(--markdown-format-button-width);
                 --markdown-strike-count:0;
                 --markdown-indent-width:0px;
-                --markdown-format-width:calc((4 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
+                --markdown-format-width:calc((5 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
                 width:var(--markdown-format-width);height:var(--markdown-toolbar-row-height);
                 transition:width var(--markdown-slide),height var(--markdown-slide);
             }
@@ -546,6 +608,7 @@ export class PackdownEditor extends HTMLElement {
                 packdown-editor [data-markdown-toolbar] button[data-markdown-action=menu],
                 packdown-editor [data-markdown-formatting] > button:is([data-markdown-action=strikeThrough],[data-markdown-action=indent],[data-markdown-action=outdent]),
                 packdown-editor [data-markdown-list],packdown-editor [data-markdown-list] > button,packdown-editor [data-markdown-list]::before,
+                packdown-editor [data-markdown-table-tools],packdown-editor [data-markdown-table-tools] button::before,
                 packdown-editor [data-markdown-mode-highlight],
                 packdown-editor [data-mode-copy],
                 packdown-editor [data-markdown-mode] > button::after,
@@ -575,9 +638,20 @@ export class PackdownEditor extends HTMLElement {
             <div data-markdown-menu role="toolbar" aria-label="Formatting tools" hidden>
                 <div data-markdown-menu-content>
                     <div data-markdown-actions inert>
-                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><button type="button" data-markdown-action="link" aria-label="Link" aria-pressed="false" aria-expanded="false"></button><button type="button" data-markdown-action="image" aria-label="Image" aria-pressed="false" aria-expanded="false"></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
+                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><button type="button" data-markdown-action="link" aria-label="Link" aria-pressed="false" aria-expanded="false"></button><button type="button" data-markdown-action="image" aria-label="Image" aria-pressed="false" aria-expanded="false"></button><button type="button" data-markdown-action="table" aria-label="Create table"></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
                         <packdown-switch data-markdown-mode label="Editor mode"></packdown-switch>
                     </div>
+                </div>
+                <div data-markdown-table-tools role="group" aria-label="Table tools" inert>
+                    <button type="button" data-table-operation="row" aria-label="Add row"></button>
+                    <button type="button" data-table-operation="remove-row" aria-label="Remove row"></button>
+                    <button type="button" data-table-operation="column" aria-label="Add column"></button>
+                    <button type="button" data-table-operation="remove-column" aria-label="Remove column"></button>
+                    <button type="button" data-table-operation="header" aria-label="Header row" aria-pressed="false"></button>
+                    <button type="button" data-table-operation="align-left" aria-label="Align column left" aria-pressed="false"></button>
+                    <button type="button" data-table-operation="align-center" aria-label="Align column centre" aria-pressed="false"></button>
+                    <button type="button" data-table-operation="align-right" aria-label="Align column right" aria-pressed="false"></button>
+                    <button type="button" data-table-operation="remove" aria-label="Remove table"></button>
                 </div>
             </div>
         </div>
@@ -607,7 +681,7 @@ export class PackdownEditor extends HTMLElement {
         }
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const action=button.dataset.markdownAction;
-            button.append(action==='image'?imageIcon():action==='link'?linkIcon():['indent','outdent'].includes(action)?indentIcon(action):formatIcon(action));
+            button.append(action==='table'?tableIcon():action==='image'?imageIcon():action==='link'?linkIcon():['indent','outdent'].includes(action)?indentIcon(action):formatIcon(action));
         }
         this.listSwitch=this.root.querySelector('[data-markdown-list]');
         this.listSwitch.allowEmptySelection=true;
@@ -629,6 +703,22 @@ export class PackdownEditor extends HTMLElement {
                 this.updateList(this.lastListValue);
             }
         });
+        this.tableButton=this.root.querySelector('[data-markdown-action=table]');
+        this.tableTools=this.root.querySelector('[data-markdown-table-tools]');
+        for(const button of this.tableTools.querySelectorAll('button'))button.append(tableControlIcon(button.dataset.tableOperation));
+        this.tableTools.addEventListener('mousedown',event=>{if(event.target.closest('button'))event.preventDefault();});
+        this.tableTools.addEventListener('click',event=>{
+            const button=event.target.closest('[data-table-operation]'),operation=button?.dataset.tableOperation;
+            if(!operation)return;
+            if(operation.startsWith('align-'))this.editTable('align',button.getAttribute('aria-pressed')==='true'?'':operation.slice(6));
+            else this.editTable(operation);
+        });
+        this.root.addEventListener('focusout',()=>setTimeout(()=>{if(!this.root.contains(document.activeElement))this.updateTableContext(null);},0));
+        this.root.packdownUpdateTable=()=>this.updateTableContext();
+        this.root.packdownPrepareTables=()=>this.prepareTables();
+        this.root.packdownFocusNewTable=()=>this.focusNewTable();
+        this.root.packdownTableKey=event=>this.tableKey(event);
+        this.root.packdownPasteTable=text=>this.pasteTable(text);
         this.linkButton=this.root.querySelector('[data-markdown-action=link]');
         this.imageButton=this.root.querySelector('[data-markdown-action=image]');
         this.linkPanel=this.root.querySelector('[data-markdown-link-panel]');
@@ -700,10 +790,13 @@ export class PackdownEditor extends HTMLElement {
                 if(this.editor.contentEditable==='true')this.toggleTaskBox(box);
                 return;
             }
-            if (event.target.closest?.('[data-markdown-action=menu], [data-markdown-mode] > button, [data-markdown-list] > button')) {
+            if (event.target.closest?.('[data-markdown-action=menu], [data-markdown-mode] > button, [data-markdown-list] > button, [data-table-operation]')) {
                 toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
             }
             const format = event.target.closest?.('[data-markdown-formatting] > button')?.dataset.markdownAction;
+            if(format==='table'){
+                event.preventDefault();event.stopImmediatePropagation();this.openTable();return;
+            }
             if(format==='link'||format==='image'){
                 event.preventDefault();event.stopImmediatePropagation();this.openLinkPanel(format);return;
             }
@@ -779,6 +872,7 @@ export class PackdownEditor extends HTMLElement {
         const trigger = this.root.querySelector('[data-markdown-action=menu]');
         const sync = () => {
             actions.inert = menu.hidden;
+            this.tableTools.inert=menu.hidden||!this.tableTools.hasAttribute('data-active');
             trigger.setAttribute('aria-label', menu.hidden ? 'Show formatting tools' : 'Hide formatting tools');
         };
         this.menuObserver = new MutationObserver(() => {
@@ -1644,7 +1738,7 @@ export class PackdownEditor extends HTMLElement {
         this.updateLink();
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const command = button.dataset.markdownAction;
-            if(command==='indent'||command==='outdent'||command==='link'||command==='image')continue;
+            if(command==='indent'||command==='outdent'||command==='link'||command==='image'||command==='table')continue;
             const active = this.sourceFormatEdit(command).active;
             button.setAttribute('aria-pressed',String(active));
             if (command === 'strikeThrough') {
@@ -1670,11 +1764,145 @@ export class PackdownEditor extends HTMLElement {
         this.syncSourceFormats();
     }
 
+    selectedTableCell(){
+        const selection=window.getSelection(),node=selection?.anchorNode,other=selection?.focusNode;
+        if(!node||!other||!this.editor.contains(node)||!this.editor.contains(other))return null;
+        const cell=(node.nodeType===1?node:node.parentElement)?.closest('td,th');
+        const end=(other.nodeType===1?other:other.parentElement)?.closest('td,th');
+        return cell&&end&&cell.closest('table')===end.closest('table')?cell:null;
+    }
+
+    prepareTables(){
+        for(const cell of this.editor.querySelectorAll('td:empty,th:empty'))cell.append(document.createElement('br'));
+    }
+
+    focusTableCell(cell){
+        if(!cell)return;
+        this.editor.focus();
+        const range=document.createRange();range.selectNodeContents(cell);range.collapse(true);
+        const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+        this.updateTableContext();
+    }
+
+    updateTableContext(cell=this.selectedTableCell()){
+        if(!this.tableTools)return;
+        if(this.mode!=='rich'||this.editor.contentEditable!=='true'||!this.root.contains(document.activeElement))cell=null;
+        else if(!cell&&this.tableTools.contains(document.activeElement)&&this.tableCell?.isConnected)cell=this.tableCell;
+        this.tableCell=cell;
+        this.tableTools.toggleAttribute('data-active',!!cell);
+        this.tableTools.inert=!cell||this.root.querySelector('[data-markdown-menu]').hidden;
+        this.tableButton.disabled=!!cell||this.hasAttribute('disabled')||this.hasAttribute('readonly');
+        const header=cell?.closest('table')?.rows[0]?.cells[0]?.tagName==='TH';
+        for(const button of this.tableTools.querySelectorAll('button[aria-pressed]')){
+            const action=button.dataset.tableOperation;
+            button.setAttribute('aria-pressed',String(action==='header'?header:action.slice(6)===cell?.style.textAlign));
+        }
+    }
+
+    openTable(){
+        if(this.mode==='markdown'){
+            const field=this.sourceEditor;if(field.readOnly||field.disabled)return;
+            field.focus();const start=field.selectionStart,end=field.selectionEnd;
+            const before=field.value.slice(0,start),after=field.value.slice(end);
+            const prefix=before&&!before.endsWith('\n\n')?(before.endsWith('\n')?'\n':'\n\n'):'';
+            const suffix=after&&!after.startsWith('\n\n')?(after.startsWith('\n')?'\n':'\n\n'):'';
+            const value=prefix+'|  |  |\n|  |  |'+suffix;
+            document.execCommand('insertText',false,value);
+            if(this.output.value!==field.value)field.dispatchEvent(new Event('input',{bubbles:true}));
+            field.setSelectionRange(start+prefix.length+2,start+prefix.length+2);return;
+        }
+        if(this.editor.contentEditable!=='true')return;
+        if(this.selectedTableCell())return;
+        this.editor.focus();
+        const selection=window.getSelection();
+        if(!selection.rangeCount||!this.editor.contains(selection.anchorNode)){
+            const range=document.createRange();range.selectNodeContents(this.editor);range.collapse(false);
+            selection.removeAllRanges();selection.addRange(range);
+        }
+        document.execCommand('insertHTML',false,'<table data-packdown-new-table><tbody><tr><td><br></td><td><br></td></tr><tr><td><br></td><td><br></td></tr></tbody></table>');
+        this.focusNewTable();
+    }
+
+    focusNewTable(){
+        const table=this.editor.querySelector('[data-packdown-new-table]');
+        if(table){table.removeAttribute('data-packdown-new-table');this.focusTableCell(table.rows[0].cells[0]);}
+    }
+
+    editTable(operation,alignment=''){
+        const cell=this.selectedTableCell()??this.tableCell;
+        if(!cell||!this.editor.contains(cell)||this.editor.contentEditable!=='true')return;
+        const table=cell.closest('table'),rowIndex=cell.parentElement.rowIndex,column=cell.cellIndex;
+        const copy=table.cloneNode(true),rows=Array.from(copy.rows);
+        let focusRow=rowIndex,focusColumn=column;
+        const blank=(tag,align)=>{const c=document.createElement(tag);c.style.textAlign=align;c.append(document.createElement('br'));return c;};
+        const width=Math.max(...rows.map(row=>row.cells.length));
+        const header=rows[0].cells[0]?.tagName==='TH';
+        if(operation==='row'){
+            const newRow=document.createElement('tr');
+            for(let i=0;i<width;i++)newRow.append(blank('td',rows[0].cells[i]?.style.textAlign??''));
+            if(header&&rowIndex===0){(copy.tBodies[0]??copy.createTBody()).prepend(newRow);}
+            else rows[rowIndex].after(newRow);
+            focusRow=rowIndex+1;
+        }else if(operation==='column'){
+            for(const [i,row] of rows.entries()){
+                const c=blank(header&&i===0?'th':'td','');
+                if(row.cells[column])row.cells[column].after(c);else row.append(c);
+            }
+            focusColumn=column+1;
+        }else if(operation==='remove-row'){
+            if(rows.length===1)operation='remove';
+            else {rows[rowIndex].remove();focusRow=Math.min(rowIndex,rows.length-2);}
+        }else if(operation==='remove-column'){
+            if(width===1)operation='remove';
+            else {for(const row of rows)row.cells[column]?.remove();focusColumn=Math.min(column,width-2);}
+        }else if(operation==='header'){
+            const first=rows[0],tag=header?'td':'th';
+            for(const previous of Array.from(first.cells)){
+                const next=document.createElement(tag);next.style.textAlign=previous.style.textAlign;next.innerHTML=previous.innerHTML;previous.replaceWith(next);
+            }
+            if(header){(copy.tBodies[0]??copy.createTBody()).prepend(first);copy.tHead?.remove();}
+            else copy.createTHead().append(first);
+        }else if(operation==='align'){
+            for(const row of rows)if(row.cells[column])row.cells[column].style.textAlign=alignment;
+        }
+        this.editor.focus();
+        const range=document.createRange();range.selectNode(table);
+        const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+        copy.setAttribute('data-packdown-new-table','');
+        document.execCommand('insertHTML',false,operation==='remove'?'<p><br></p>':copy.outerHTML);
+        const replacement=this.editor.querySelector('[data-packdown-new-table]');
+        if(replacement){replacement.removeAttribute('data-packdown-new-table');this.focusTableCell(replacement.rows[focusRow]?.cells[focusColumn]??replacement.rows[0]?.cells[0]);}
+        else this.updateTableContext(null);
+    }
+
+    tableKey(event){
+        const cell=this.selectedTableCell();
+        if(!cell||!['Tab','Enter'].includes(event.key))return false;
+        const table=cell.closest('table'),cells=Array.from(table.querySelectorAll('td,th'));
+        if(event.key==='Tab'&&event.shiftKey&&cells[0]===cell)return false;
+        event.preventDefault();
+        if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)){
+            let next=table.nextElementSibling;
+            if(!next){next=document.createElement('p');next.setAttribute('data-packdown-table-exit','');next.append(document.createElement('br'));table.after(next);}
+            this.focusTableCell(next);return true;
+        }
+        const next=event.key==='Tab'?cells[cells.indexOf(cell)+(event.shiftKey?-1:1)]:table.rows[cell.parentElement.rowIndex+(event.shiftKey?-1:1)]?.cells[cell.cellIndex];
+        if(next)this.focusTableCell(next);
+        else if(!event.shiftKey){this.tableCell=cell;this.editTable('row');}
+        return true;
+    }
+
+    pasteTable(text){
+        if(!this.selectedTableCell())return false;
+        document.execCommand('insertText',false,text.replace(/\r\n|[\r\n\t]/g,' '));return true;
+    }
+
     setMode(mode, focus = true) {
         if (mode !== 'rich' && mode !== 'markdown') throw new RangeError('Invalid Markdown editor mode.');
         if (!this.active) { this.pendingMode = mode; return; }
         if (mode === this.mode) return;
         this.clearStrikeRetention();
+        this.updateTableContext(null);
         if(this.linkPanel&&!this.linkPanel.hidden)this.closeLinkPanel(false);
         this.modeSwitch.value = mode;
         if (mode === 'markdown') {
@@ -1761,6 +1989,7 @@ export class PackdownEditor extends HTMLElement {
         }
         const state=this.indentState??{available:false,increase:false,decrease:false};
         this.updateIndent(state.available,state.increase,state.decrease);
+        this.updateTableContext();
     }
 
     async initialize() {

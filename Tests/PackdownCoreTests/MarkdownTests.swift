@@ -193,3 +193,29 @@ import Testing
         #expect(parsed.markdown == source)
     }
 }
+
+
+@Test func tablesRoundTripWithoutRequiringHeaders() {
+    for source in [
+        "| A | B |\n| C | D |",
+        "| --- |",
+        "| \\--- |\n| Data |",
+        "| :--- | ---: |\n| A | B |",
+        "| Header | Total |\n| --- | ---: |\n| **A** | 5 |",
+        "| A \\| B | `x|y` | [Link](/a\\|b) |",
+        "| 👩🏽‍💻 | ![Alt](/img.png) |",
+        "> | A | B |\n> | C | D |",
+        "- | A | B |\n  | C | D |\n- Next"
+    ] {
+        let parsed = MarkdownParser.parse(source)
+        let edited = MarkdownDocument(blocks: parsed.blocks)
+        #expect(parsed.markdown == source)
+        #expect(MarkdownParser.parse(edited.markdown).html == edited.html, Comment(rawValue: edited.markdown))
+        #expect(MarkdownHTMLRenderer.render(source) == edited.html)
+    }
+    let doc = MarkdownParser.parse("| A | B |\n| C | D |")
+    guard case .table(let table) = doc.blocks.first?.kind else { Issue.record("Expected a table"); return }
+    #expect(!table.header)
+    #expect(table.rows.count == 2)
+    #expect(table.alignments == [.none, .none])
+}

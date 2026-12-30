@@ -1654,5 +1654,65 @@
     "name": "Fence indentation strips only opener indentation",
     "markdown": "  ```x\n    12\n  ```",
     "html": "<pre><code class=\"language-x\"><span class=\"packdown-code-line\" style=\"--packdown-indent:2\">  <span class=\"packdown-code-number\">12</span>\n</span></code></pre>"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>A</td>\n<td>B</td>\n</tr>\n<tr>\n<td>C</td>\n<td>D</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| A | B |\n| C | D |",
+    "name" : "Headerless table"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td style=\"text-align:left\">Name</td>\n<td style=\"text-align:right\">42</td>\n</tr>\n<tr>\n<td style=\"text-align:left\">Next</td>\n<td style=\"text-align:right\">7</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| :--- | ---: |\n| Name | 42 |\n| Next | 7 |",
+    "name" : "Headerless table with alignment"
+  },
+  {
+    "html" : "<table>\n<thead>\n<tr>\n<th style=\"text-align:left\"><strong>Item</strong></th>\n<th style=\"text-align:center\">Qty</th>\n<th style=\"text-align:right\">Total</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td style=\"text-align:left\">Apples</td>\n<td style=\"text-align:center\">2</td>\n<td style=\"text-align:right\">10</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| **Item** | Qty | Total |\n| :--- | :---: | ---: |\n| Apples | 2 | 10 |",
+    "name" : "Table with header and alignment"
+  },
+  {
+    "html" : "<table>\n<thead>\n<tr>\n<th>Header</th>\n</tr>\n</thead>\n</table>",
+    "markdown" : "| Header |\n| --- |",
+    "name" : "Header-only table"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>A</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| A |",
+    "name" : "Single-cell headerless table"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>A | B</td>\n<td><code>x|y</code></td>\n<td><a href=\"/a|b\">Link</a></td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| A \\| B | `x|y` | [Link](/a\\|b) |",
+    "name" : "Table preserving escaped pipe and inline code"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>A</td>\n<td>B</td>\n</tr>\n<tr>\n<td></td>\n<td></td>\n</tr>\n<tr>\n<td>C</td>\n<td></td>\n</tr>\n<tr>\n<td>D</td>\n<td>E</td>\n<td>F</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| A | B |\n| | |\n| C |\n| D | E | F |",
+    "name" : "Empty and ragged rows"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>👩🏽‍💻</td>\n<td><img src=\"/img.png\" alt=\"Alt\"></td>\n<td>&lt;script&gt;</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| 👩🏽‍💻 | ![Alt](/img.png) | <script> |",
+    "name" : "Unicode, links, images and HTML in cells"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>A</td>\n<td>B</td>\n</tr>\n<tr>\n<td>C</td>\n<td>D</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| A | B\n| C | D",
+    "name" : "Optional trailing pipes"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td></td>\n<td></td>\n</tr>\n<tr>\n<td></td>\n<td></td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "|  |  |\n|  |  |",
+    "name" : "Headerless blank table"
+  },
+  {
+    "html" : "<table>\n<tbody>\n<tr>\n<td>---</td>\n</tr>\n</tbody>\n</table>",
+    "markdown" : "| --- |",
+    "name" : "Table separator without second row is literal"
+  },
+  {
+    "name" : "A literal pipe is prose",
+    "markdown" : "A | B\n| Only one pipe\n\\| escaped |",
+    "html" : "<p>A | B | Only one pipe | escaped |</p>"
   }
 ]

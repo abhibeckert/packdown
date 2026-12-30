@@ -256,3 +256,26 @@ private struct MeasuredSource: Collection {
     }
     #expect(text == "  a  \n\n\tb\n")
 }
+
+
+@Test func tableStreamsCellsWithOriginalRangesAndStopsEarly() {
+    let source = "| A | **B** |\n| --- | ---: |\n| C | D |\n" + String(repeating: "| long | tail |\n", count: 10_000)
+    let reads = Reads()
+    var seen = [String]()
+    let completed = MarkdownParser.scan(MeasuredSource(source: source, reads: reads)) { event in
+        if case .beginTable(let header, let alignments) = event.kind {
+            #expect(header)
+            #expect(alignments == [.none, .right])
+        }
+        if case .text = event.kind { seen.append(String(source[event.range])) }
+        return event.kind != .endTableRow
+    }
+    #expect(!completed)
+    #expect(seen == ["A", "B"])
+    #expect(reads.count < 200)
+    let image = "| ![Alt](/img.png) |"
+    MarkdownParser.stream(image) { event in
+        if case .image(_, _, _, let label) = event.kind { #expect(String(image[label]) == "Alt") }
+        return true
+    }
+}

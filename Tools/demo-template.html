@@ -10,6 +10,9 @@
         body > h1 { display: flex; align-items: center; gap: .5rem; }
         #renderer { overflow-wrap: anywhere; }
         #renderer img { max-inline-size: 100%; height: auto; }
+        #renderer table { border-collapse:collapse; margin-block:1em; }
+        #renderer :is(td,th) { border:1px solid color-mix(in srgb,currentColor 30%,transparent); padding:.25em .6em; text-align:start; }
+        #renderer th { background:color-mix(in srgb,currentColor 6%,transparent); }
         #renderer code, #renderer pre { font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
         #renderer pre { padding: .6em; background: color-mix(in srgb,currentColor 6%,transparent); border-radius: .3em; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
         #renderer .packdown-code-line { display: block; min-height: 1em; padding-inline-start: calc(var(--packdown-indent,0)*1ch); text-indent: calc(var(--packdown-indent,0)*-1ch); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -73,7 +73,7 @@ enum LinkSyntax {
             if !angled, depth == 0, c == ")" || c == " " || c == "\t" { break }
             if c == "\\" {
                 advance()
-                guard valid(), ["(", ")", "<", ">", "[", "]", "\\", "'", "\""].contains(source[p]) else { return nil }
+                guard valid(), ["(", ")", "<", ">", "[", "]", "\\", "'", "\"", "|"].contains(source[p]) else { return nil }
                 url.append(source[p]); advance(); continue
             }
             if !angled, c == "(" { depth += 1; if depth > 32 { return nil } }

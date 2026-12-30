@@ -40,7 +40,7 @@ function inlineLink(chars,start,limit=chars.length) {
         if(angled&&c==='>')break;
         if(!angled&&!depth&&[')',' ','\t'].includes(c))break;
         if(c==='\\'){
-            if(!valid()||++p>=end||!['(',')','<','>','[',']','\\',"'","\""].includes(chars[p]))return null;
+            if(!valid()||++p>=end||!['(',')','<','>','[',']','\\',"'","\"",'|'].includes(chars[p]))return null;
             url+=chars[p++];continue;
         }
         if(!angled&&c==='('&&++depth>32)return null;
@@ -244,7 +244,7 @@ function renderBlock(source, level = 0, plain = false) {
             if (next === '\n') {
                 buffer += plain?' ':'<br>'; flush(); i += 2; continue;
             }
-            if ('*_~\\#-=+.()[]><:!\x60'.includes(next)) {
+            if ('*_~\\#-=+.()[]><:!\x60|'.includes(next)) {
                 buffer += plain?next:(escapes[next] ?? next); i += 2; continue;
             }
         }
@@ -273,6 +273,50 @@ function renderBlock(source, level = 0, plain = false) {
     flush();
     while (nesting.length) html += '</' + tags[nesting.pop()] + '>';
     return plain?html:html + '</' + tag + '>';
+}
+
+// A leading pipe distinguishes a table from prose without lookahead over
+// unrelated paragraphs. Only unescaped pipes outside code split cells.
+function tableRow(line){
+    if(!/^ {0,3}\|/.test(line))return null;
+    const chars=graphemes(line),start=chars.findIndex(c=>c!==' ');
+    if(chars[start]!=='|')return null;
+    const cells=[];let cell=start+1,p=cell,last=cell;
+    const trim=(a,b)=>{while(a<b&&[' ','\t'].includes(chars[a]))a++;while(b>a&&[' ','\t'].includes(chars[b-1]))b--;return chars.slice(a,b).join('');};
+    while(p<chars.length){
+        const c=chars[p];
+        if(c==='\\'&&p+1<chars.length){p+=2;last=p;continue;}
+        if(c==='\x60'){
+            const code=inlineCode(chars,p,chars.length);
+            if(code){p=code.finish;last=p;continue;}
+            do{p++;}while(chars[p]==='\x60');last=p;continue;
+        }
+        if(c==='|'){cells.push(trim(cell,p));cell=p+1;}
+        else if(c!==' '&&c!=='\t')last=p+1;
+        p++;
+    }
+    if(!cells.length)return null;
+    if(last>cell)cells.push(trim(cell,p));
+    return cells;
+}
+function tableSeparator(cells){
+    if(!cells||!cells.every(c=>/^:?-{3,}:?$/.test(c)))return null;
+    return cells.map(c=>c.startsWith(':')?c.endsWith(':')?'center':'left':c.endsWith(':')?'right':'');
+}
+function renderTable(rows,header,alignments){
+    let html='<table>\n';
+    rows.forEach((row,i)=>{
+        if(i===0)html+=header?'<thead>\n':'<tbody>\n';
+        else if(i===1&&header)html+='</thead>\n<tbody>\n';
+        const tag=header&&i===0?'th':'td';
+        html+='<tr>\n';
+        for(let j=0;j<Math.max(row.length,alignments.length);j++){
+            const align=alignments[j];
+            html+='<'+tag+(align?' style="text-align:'+align+'"':'')+'>'+renderBlock(row[j]??'').slice(3,-4)+'</'+tag+'>\n';
+        }
+        html+='</tr>\n';
+    });
+    return html+(header&&rows.length===1?'</thead>\n':'</tbody>\n')+'</table>';
 }
 
 // Columns, not UTF-16 offsets, determine list nesting.
@@ -391,7 +435,8 @@ export function renderMarkdown(source) {
     };
     const physical=source.split(/\r\n|\r|\n/);
     if(physical.at(-1)==='')physical.pop();
-    for (const raw of physical) {
+    for (let index=0;index<physical.length;index++) {
+        const raw=physical[index];
         if(code){
             const [line,,matched]=match(raw);
             if(matched<lists.length&&(nonblank(line)||lists.slice(matched).some(f=>f.quote))){
@@ -409,7 +454,7 @@ export function renderMarkdown(source) {
             if(underline&&!taskParagraph){flush(underline[1][0]==='='?1:2);continue;}
             const m=markerAt(adjusted,column);
             const interrupts=m&&m.indent<=column+3&&(lists.some(f=>!f.quote)||(!m.empty&&(!m.ordered||m.start===1)));
-            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!fenceOpening(adjusted)&&!interrupts){lines.push(adjusted);continue;}
+            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!fenceOpening(adjusted)&&!tableRow(adjusted)&&!interrupts){lines.push(adjusted);continue;}
             flush();
         }
         taskParagraph=false;
@@ -418,6 +463,20 @@ export function renderMarkdown(source) {
         if(!taskParagraph&&(code=fenceOpening(line)))continue;
         if(!taskParagraph&&rule(line)){append('<hr>');continue;}
         const heading=taskParagraph?null:atx(line);
+        const row=taskParagraph||heading?null:tableRow(line);
+        if(row){
+            const next=()=>{
+                if(index+1>=physical.length)return null;
+                const [line,,matched]=match(physical[index+1]);
+                return matched===lists.length?tableRow(line):null;
+            };
+            let rows=[row],header=false,alignments=row.map(()=>''),second=next();
+            const leading=tableSeparator(row),following=tableSeparator(second);
+            if(leading&&second&&leading.length===second.length){alignments=leading;rows=[];}
+            else if(following&&following.length===row.length){header=true;alignments=following;index++;second=next();}
+            while(second){rows.push(second);index++;second=next();}
+            append(renderTable(rows,header,alignments));continue;
+        }
         if(heading)append(renderBlock(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''),heading[1].length));
         else lines.push(line);
     }

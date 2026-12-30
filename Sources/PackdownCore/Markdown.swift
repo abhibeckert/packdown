@@ -97,6 +97,32 @@ public struct MarkdownList: Equatable, Sendable {
     }
 }
 
+public enum MarkdownTableAlignment: String, Equatable, Sendable {
+    case none, left, center, right
+
+    var marker: String {
+        switch self {
+        case .none: "---"
+        case .left: ":---"
+        case .center: ":---:"
+        case .right: "---:"
+        }
+    }
+}
+
+public struct MarkdownTable: Equatable, Sendable {
+    public let alignments: [MarkdownTableAlignment]
+    public let header: Bool
+    public let rows: [[[MarkdownInline]]]
+
+    public init(rows: [[[MarkdownInline]]], header: Bool = false, alignments: [MarkdownTableAlignment] = []) {
+        let width = max(1, rows.first?.count ?? 0, alignments.count)
+        self.alignments = (0..<width).map { $0 < alignments.count ? alignments[$0] : .none }
+        self.header = header
+        self.rows = rows.map { row in row + Array(repeating: [], count: max(0, width - row.count)) }
+    }
+}
+
 public struct MarkdownBlock: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case paragraph
@@ -105,6 +131,7 @@ public struct MarkdownBlock: Equatable, Sendable {
         indirect case blockquote([MarkdownBlock])
         case thematicBreak
         case codeBlock(language: String?, text: String)
+        case table(MarkdownTable)
     }
 
     public let kind: Kind
@@ -190,11 +217,26 @@ public struct MarkdownDocument: Equatable, Sendable {
         }
         if case .thematicBreak = block.kind { return "---" }
         if case .codeBlock(let language, let text) = block.kind { return MarkdownCode.fencedMarkdown(text, language: language) }
+        if case .table(let table) = block.kind {
+            func row(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
+            var rows = table.rows.map { cells in
+                var content = cells.map { renderInlines($0, insideTable: true).replacingNewlinesWithSpaces }
+                // A literal row of dashes must not become an alignment/header delimiter.
+                if !content.isEmpty, content.allSatisfy({ MarkdownTableSyntax.alignment($0) != nil }) {
+                    content[0] = "\\" + content[0]
+                }
+                return row(content)
+            }
+            if table.header || table.alignments.contains(where: { $0 != .none }) {
+                rows.insert(row(table.alignments.map { $0.marker }), at: table.header && !rows.isEmpty ? 1 : 0)
+            }
+            return rows.joined(separator: "\n")
+        }
         let result = renderInlines(block.inlines)
         switch block.kind {
         case .paragraph:
             return protectBlockSyntax(result)
-        case .list, .blockquote, .thematicBreak, .codeBlock:
+        case .list, .blockquote, .thematicBreak, .codeBlock, .table:
             return "" // handled above
         case .heading(let level):
             if level <= 2, result.contains("\n") {
@@ -212,7 +254,7 @@ public struct MarkdownDocument: Equatable, Sendable {
         }
     }
 
-    private static func renderInlines(_ inlines: [MarkdownInline], insideLink: Bool = false) -> String {
+    private static func renderInlines(_ inlines: [MarkdownInline], insideLink: Bool = false, insideTable: Bool = false) -> String {
         var result = ""
         var nesting = InlineNesting()
         var ends: [MarkdownStyle: Int] = [:]
@@ -226,7 +268,7 @@ public struct MarkdownDocument: Equatable, Sendable {
             result += nesting.transition(to: inline.style, order: order, open: { $0.marker }, close: { $0.marker })
             switch inline {
             case .text(let value, _):
-                result += escapeMarkdown(value, protectURLs: !insideLink)
+                result += escapeMarkdown(value, protectURLs: !insideLink, escapePipes: insideTable)
             case .code(let text, _):
                 result += MarkdownCode.inlineMarkdown(text)
             case .hardBreak:
@@ -234,13 +276,13 @@ public struct MarkdownDocument: Equatable, Sendable {
             case .softBreak:
                 result += "\n"
             case .link(let destination, let title, let label):
-                let text = renderInlines(label.map { $0.removing(inline.style) }, insideLink: true)
+                let text = renderInlines(label.map { $0.removing(inline.style) }, insideLink: true, insideTable: insideTable)
                 guard MarkdownURL.isSafe(destination) else { result += text; continue }
-                result += "[" + text + "](" + renderDestination(destination, title: title) + ")"
+                result += "[" + text + "](" + renderDestination(destination, title: title, insideTable: insideTable) + ")"
             case .image(let destination, let title, let alt, _):
-                let text = escapeMarkdown(alt, protectURLs: false)
+                let text = escapeMarkdown(alt, protectURLs: false, escapePipes: insideTable)
                 if MarkdownURL.isSafeImage(destination) {
-                    result += "![" + text + "](" + renderDestination(destination, title: title) + ")"
+                    result += "![" + text + "](" + renderDestination(destination, title: title, insideTable: insideTable) + ")"
                 } else { result += text }
             }
         }
@@ -248,9 +290,9 @@ public struct MarkdownDocument: Equatable, Sendable {
         return result
     }
 
-    private static func renderDestination(_ destination: String, title: String?) -> String {
-        let url = destination.map { ["(", ")", "<", ">"].contains($0) ? "\\" + String($0) : String($0) }.joined()
-        let suffix = title.map { " \"" + $0.map { $0 == "\\" || $0 == "\"" ? "\\" + String($0) : String($0) }.joined() + "\"" } ?? ""
+    private static func renderDestination(_ destination: String, title: String?, insideTable: Bool) -> String {
+        let url = destination.map { (["(", ")", "<", ">"].contains($0) || insideTable && $0 == "|") ? "\\" + String($0) : String($0) }.joined()
+        let suffix = title.map { " \"" + $0.map { $0 == "\\" || $0 == "\"" || insideTable && $0 == "|" ? "\\" + String($0) : String($0) }.joined() + "\"" } ?? ""
         return url + suffix
     }
 
@@ -279,7 +321,7 @@ public struct MarkdownDocument: Equatable, Sendable {
             let start = line.firstIndex(where: { $0 != " " }) ?? line.endIndex
             guard start != line.endIndex, line.distance(from: line.startIndex, to: start) <= 3 else { return String(line) }
             let marker = line[start]
-            if marker == ">" { return String(line[..<start]) + "\\" + String(line[start...]) }
+            if marker == ">" || marker == "|" { return String(line[..<start]) + "\\" + String(line[start...]) }
             if marker == "-", line[start...].filter({ $0 == "-" }).count >= 3,
                line[start...].allSatisfy({ $0 == "-" || $0 == " " || $0 == "\t" }) {
                 return String(line[..<start]) + "\\" + String(line[start...])
@@ -310,7 +352,7 @@ public struct MarkdownDocument: Equatable, Sendable {
         }.joined(separator: "\n")
     }
 
-    private static func escapeMarkdown(_ text: String, protectURLs: Bool) -> String {
+    private static func escapeMarkdown(_ text: String, protectURLs: Bool, escapePipes: Bool = false) -> String {
         var output = ""
         for index in text.indices {
             let character = text[index]
@@ -318,7 +360,7 @@ public struct MarkdownDocument: Equatable, Sendable {
                output.suffix(5).lowercased().hasSuffix("http") || output.suffix(5).lowercased().hasSuffix("https") {
                 output += "\\"
             }
-            if character == "\\" || character == "*" || character == "_" || character == "~" || character == "[" || character == "]" || character == "`" { output += "\\" }
+            if (escapePipes && character == "|") || character == "\\" || character == "*" || character == "_" || character == "~" || character == "[" || character == "]" || character == "`" { output += "\\" }
             output.append(character)
         }
         return output

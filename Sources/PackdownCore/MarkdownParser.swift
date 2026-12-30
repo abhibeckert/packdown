@@ -18,6 +18,8 @@ public struct MarkdownEvent: Equatable, Sendable {
         case automaticLink(String)
         case inlineCode(String)
         case beginCodeBlock(language: String?), codeText(String), endCodeBlock
+        case beginTable(header: Bool, alignments: [MarkdownTableAlignment]), endTable
+        case beginTableRow, endTableRow, beginTableCell, endTableCell
         case image(destination: String, title: String?, alt: String, labelRange: Range<String.Index>)
         case text(String)
         case hardBreak, softBreak
@@ -318,6 +320,59 @@ public enum MarkdownParser {
             return (position, column, matched)
         }
 
+        func scanTable(_ first: MarkdownTableSyntax.Row, at start: String.Index) -> String.Index? {
+            func nextRow(_ position: String.Index) -> MarkdownTableSyntax.Row? {
+                let prefix = matchPrefix(position)
+                guard prefix.matched == containers.count else { return nil }
+                return MarkdownTableSyntax.row(source, at: prefix.position)
+            }
+            var row = first, position = start, skip: String.Index?, header = false
+            var alignments = Array(repeating: MarkdownTableAlignment.none, count: first.cells.count)
+            if let second = nextRow(first.following) {
+                if let leading = MarkdownTableSyntax.separator(source, first), leading.count == second.cells.count {
+                    alignments = leading; row = second; position = matchPrefix(first.following).position
+                } else if let separator = MarkdownTableSyntax.separator(source, second), separator.count == first.cells.count {
+                    alignments = separator; header = true; skip = second.following
+                }
+            }
+            guard emit(.beginTable(header: header, alignments: alignments), start, start) else { return nil }
+            while true {
+                guard emit(.beginTableRow, position, position) else { return nil }
+                for cell in row.cells {
+                    guard emit(.beginTableCell, cell.lowerBound, cell.lowerBound) else { return nil }
+                    let value = String(source[cell])
+                    // Inline scanning is confined to the cell. Rebase both event
+                    // ranges and image-label ranges into the original input.
+                    func rebase(_ range: Range<String.Index>) -> Range<String.Index> {
+                        let lower = source.index(cell.lowerBound, offsetBy: value.distance(from: value.startIndex, to: range.lowerBound))
+                        let upper = source.index(lower, offsetBy: value.distance(from: range.lowerBound, to: range.upperBound))
+                        return lower..<upper
+                    }
+                    guard scan(value, inlineOnly: true, { event in
+                        let kind: MarkdownEvent.Kind
+                        switch event.kind {
+                        case .endParagraph: return true
+                        case .image(let destination, let title, let alt, let label):
+                            kind = .image(destination: destination, title: title, alt: alt, labelRange: rebase(label))
+                        default: kind = event.kind
+                        }
+                        return consume(MarkdownEvent(kind: kind, range: rebase(event.range)))
+                    }), emit(.endTableCell, cell.upperBound, cell.upperBound) else { return nil }
+                }
+                // Pad missing cells; never discard extra content.
+                for _ in row.cells.count..<max(row.cells.count, alignments.count) {
+                    guard emit(.beginTableCell, row.end, row.end), emit(.endTableCell, row.end, row.end) else { return nil }
+                }
+                guard emit(.endTableRow, row.end, row.end) else { return nil }
+                let following = skip ?? row.following
+                skip = nil
+                guard let next = nextRow(following) else {
+                    return emit(.endTable, following, following) ? following : nil
+                }
+                row = next; position = matchPrefix(following).position
+            }
+        }
+
         func contentStart(_ start: String.Index) -> String.Index { matchPrefix(start).position }
 
         func underline(_ start: String.Index) -> (level: Int, lineEnd: String.Index, following: String.Index)? {
@@ -330,7 +385,8 @@ public enum MarkdownParser {
             let prefix = matchPrefix(start)
             let position = prefix.position
             guard nonblank(position), underline(start) == nil, atxOpening(position) == nil,
-                  quoteOpening(position) == nil, thematicBreak(position) == nil, fenceOpening(position) == nil else { return false }
+                  quoteOpening(position) == nil, thematicBreak(position) == nil, fenceOpening(position) == nil,
+                  MarkdownTableSyntax.row(source, at: position) == nil else { return false }
             if let marker = listMarker(position, column: prefix.column), marker.indent <= prefix.column + 3 {
                 let inList = containers.contains { !$0.isQuote }
                 if inList || (!marker.empty && (!marker.ordered || marker.start == 1)) { return false }
@@ -641,6 +697,11 @@ public enum MarkdownParser {
                     index = rule.following
                     continue
                 }
+                if opening == nil, !taskParagraph, let table = MarkdownTableSyntax.row(source, at: index) {
+                    guard let following = scanTable(table, at: index) else { return false }
+                    index = following
+                    continue
+                }
                 paragraph = true
                 inlinePlan = nil
                 previous = nil
@@ -707,7 +768,7 @@ public enum MarkdownParser {
                     index = following
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" || escaped == ">" || escaped == "(" || escaped == "<" || escaped == ":" || escaped == "!" || escaped == "`" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" || escaped == ">" || escaped == "(" || escaped == "<" || escaped == ":" || escaped == "!" || escaped == "`" || escaped == "|" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -770,6 +831,8 @@ enum MarkdownDocumentBuilder {
         }
         var inlines: [MarkdownInline] = []
         var code: (language: String?, text: String)?
+        var table: (header: Bool, alignments: [MarkdownTableAlignment], rows: [[[MarkdownInline]]])?
+        var row: [[MarkdownInline]] = []
         var link: (destination: String, title: String?, outer: [MarkdownInline])?
         var formats = ActiveFormats()
         var text = ""
@@ -822,6 +885,14 @@ enum MarkdownDocumentBuilder {
                     inlines.append(.link(destination: active.destination, title: active.title, label: label))
                 }
                 link = nil
+            case .beginTable(let header, let alignments): table = (header, alignments, [])
+            case .beginTableRow: row = []
+            case .beginTableCell: inlines = []
+            case .endTableCell: flush(); row.append(inlines); inlines = []
+            case .endTableRow: table?.rows.append(row)
+            case .endTable:
+                if let table { append(MarkdownBlock([], kind: .table(MarkdownTable(rows: table.rows, header: table.header, alignments: table.alignments)))) }
+                table = nil
             case .beginCodeBlock(let language): code = (language, "")
             case .codeText(let value): if code != nil { code!.text += value }
             case .endCodeBlock:

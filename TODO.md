@@ -26,7 +26,7 @@ support editing and round trips where appropriate.
 - [ ] Reference link definitions and resolution without compromising streaming early exit.
 - [x] Images with alt text and safe URLs.
 - [x] Inline and fenced code, optional language identifiers, basic string/number highlighting for blocks, indentation-preserving wraps and exact clipboard text.
-- [ ] Tables with headers and column alignment.
+- [x] Tables with optional headers and column alignment.
 - [ ] Footnotes.
 - [ ] Opt-in, safe static SVG and whitelisted HTML embeds. Default to an empty allowlist; explicitly validate elements, attributes and values.
 

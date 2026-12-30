@@ -20,6 +20,7 @@ import PackdownCore
         output.value = .string(JSString(source))
         editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : editableHTML(html)))
         _ = root.packdownPrepareCode?()
+        _ = root.packdownPrepareTables?()
         if let items = editor.querySelectorAll?("li:empty, li:has(> input[data-packdown-task]:only-child)").object {
             for i in 0..<Int(items.length.number ?? 0) {
                 if let item = items[i].object, item.textContent.string?.isEmpty == true,
@@ -103,6 +104,7 @@ import PackdownCore
             _ = JSObject.global.setTimeout?(typedRule, 0, root)
         }
         _ = root.packdownRefreshCode?()
+        _ = root.packdownPrepareTables?()
         sync(root); updateFormats(root)
         return .undefined
     }
@@ -193,6 +195,26 @@ import PackdownCore
         _ = selection.addRange?(range)
         _ = document.execCommand?("insertHTML", false, "<pre data-packdown-new-code>" + String(html.dropFirst(5)))
         _ = root.packdownFocusNewCode?()
+        return true
+    }
+
+    private static func applyTypedTable(_ root: JSObject) -> Bool {
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              editor.contains?(node).boolean == true,
+              let block = (node.nodeType.number == 1 ? node : node.parentElement.object)?.closest?("p,div").object,
+              block.isSameNode?(editor).boolean != true,
+              let text = block.textContent.string, text.hasPrefix("|"), !text.contains(where: { $0.isNewline }),
+              case .table = MarkdownParser.parse(text).blocks.first?.kind,
+              let range = document.createRange?().object else { return false }
+        let html = editableHTML(MarkdownHTMLRenderer.render(text))
+        guard html.hasPrefix("<table>") else { return false }
+        _ = range.selectNodeContents?(block)
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("insertHTML", false, "<table data-packdown-new-table>" + String(html.dropFirst(7)))
+        _ = root.packdownFocusNewTable?()
         return true
     }
 
@@ -412,7 +434,7 @@ import PackdownCore
             return .undefined
         }
         guard let editor = element(root, "[data-markdown-editor]"), editor.contains?(target).boolean == true else { return .undefined }
-        if root.packdownCodeKey?(event).boolean == true {
+        if root.packdownTableKey?(event).boolean == true || root.packdownCodeKey?(event).boolean == true {
             sync(root); updateFormats(root)
             return .undefined
         }
@@ -422,7 +444,7 @@ import PackdownCore
         } else if key == "Enter" {
             _ = event.preventDefault?()
             let shift = event.shiftKey.boolean == true
-            if !shift, (applyTypedFence(root) || applyTypedRule(root)) {
+            if !shift, (applyTypedFence(root) || applyTypedTable(root) || applyTypedRule(root)) {
                 sync(root); updateFormats(root)
                 return .undefined
             }
@@ -489,7 +511,7 @@ import PackdownCore
         // MVP accepts plain text only. Rich semantic paste is a later phase.
         guard let plain = event.clipboardData.object?.getData?("text/plain").string else { return .undefined }
         _ = event.preventDefault?()
-        if root.packdownPasteCode?(plain).boolean == true {
+        if root.packdownPasteTable?(plain).boolean == true || root.packdownPasteCode?(plain).boolean == true {
             sync(root); updateFormats(root)
             return .undefined
         }
@@ -599,6 +621,7 @@ import PackdownCore
         let list = item?.parentElement.object?.nodeName.string
         let task = item.flatMap { root.packdownTaskBox?($0).object } != nil
         _ = root.packdownUpdateLink?()
+        _ = root.packdownUpdateTable?()
         _ = root.packdownUpdateList?(task ? "task" : list == "OL" ? "ordered" : (list == "UL" ? "unordered" : "none"))
         let context = inside ? selectedIndentContext(editor) : nil
         _ = root.packdownUpdateIndent?(context != nil, context.map { canIndent($0) } ?? false, context != nil)
@@ -694,8 +717,40 @@ import PackdownCore
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
             if tag == "BR" { current.append(.hardBreak(style: style)); return }
-            if tag == "P", node.hasAttribute?("data-packdown-code-exit").boolean == true,
-               node.textContent.string?.isEmpty == true, node.querySelector?("img,hr,ul,ol,pre,blockquote").object == nil { return }
+            if tag == "P", (node.hasAttribute?("data-packdown-code-exit").boolean == true || node.hasAttribute?("data-packdown-table-exit").boolean == true),
+               node.textContent.string?.isEmpty == true, node.querySelector?("img,hr,ul,ol,pre,blockquote,table").object == nil { return }
+            if tag == "TABLE" {
+                flush()
+                var rows: [[[MarkdownInline]]] = [], alignments: [MarkdownTableAlignment] = []
+                var header = false
+                if let elements = node.rows.object {
+                    for i in 0..<Int(elements.length.number ?? 0) {
+                        guard let row = elements[i].object, let cells = row.cells.object else { continue }
+                        var content: [[MarkdownInline]] = []
+                        for j in 0..<Int(cells.length.number ?? 0) {
+                            guard let cell = cells[j].object else { continue }
+                            if i == 0 {
+                                if j == 0 { header = cell.nodeName.string == "TH" }
+                                alignments.append(MarkdownTableAlignment(rawValue: cell.style.object?.textAlign.string ?? "") ?? .none)
+                            }
+                            var inlines: [MarkdownInline] = []
+                            for block in readBlocks(cell, style: style) {
+                                if !inlines.isEmpty && !block.inlines.isEmpty { inlines.append(.text(" ", style: [])) }
+                                for inline in block.inlines {
+                                    switch inline {
+                                    case .hardBreak(let style), .softBreak(let style): inlines.append(.text(" ", style: style))
+                                    default: inlines.append(inline)
+                                    }
+                                }
+                            }
+                            content.append(inlines)
+                        }
+                        rows.append(content)
+                    }
+                }
+                if !rows.isEmpty { blocks.append(MarkdownBlock([], kind: .table(MarkdownTable(rows: rows, header: header, alignments: alignments)))) }
+                return
+            }
             if tag == "PRE" {
                 flush()
                 let code = node.querySelector?("code").object ?? node

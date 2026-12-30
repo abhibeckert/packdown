@@ -19,6 +19,12 @@ public enum MarkdownHTMLRenderer {
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough: formats.apply(event.kind)
             case .beginLink(let destination, let title): writer.beginLink(destination, title: title)
             case .endLink: writer.endLink()
+            case .beginTable(let header, let alignments): writer.beginTable(header: header, alignments: alignments)
+            case .beginTableRow: writer.beginTableRow()
+            case .beginTableCell: break
+            case .endTableCell: writer.endTableCell()
+            case .endTableRow: writer.endTableRow()
+            case .endTable: writer.endTable()
             case .beginCodeBlock(let language): writer.beginCode(language)
             case .codeText(let value): writer.appendCode(value)
             case .endCodeBlock: writer.endCode()
@@ -65,6 +71,7 @@ public enum MarkdownHTMLRenderer {
         var content = ""
         var nesting = InlineNesting()
         var code: (language: String?, text: String)?
+        var table: (header: Bool, alignments: [MarkdownTableAlignment], html: String, row: Int, column: Int)?
         var lists: [ListFrame] = []
 
         mutating func render(_ block: MarkdownBlock) {
@@ -82,12 +89,52 @@ public enum MarkdownHTMLRenderer {
                 endQuote()
             } else if case .thematicBreak = block.kind {
                 addBlock(RenderedBlock(html: "<hr>", paragraph: false))
+            } else if case .table(let table) = block.kind {
+                beginTable(header: table.header, alignments: table.alignments)
+                for row in table.rows {
+                    beginTableRow()
+                    for cell in row { for inline in cell { append(inline) }; endTableCell() }
+                    endTableRow()
+                }
+                endTable()
             } else if case .codeBlock(let language, let text) = block.kind {
                 addBlock(RenderedBlock(html: Self.renderCode(text, language: language), paragraph: false))
             } else {
                 for inline in block.inlines { append(inline) }
                 endBlock(block.kind)
             }
+        }
+
+        mutating func beginTable(header: Bool, alignments: [MarkdownTableAlignment]) {
+            table = (header, alignments, "<table>\n", 0, 0)
+        }
+
+        mutating func beginTableRow() {
+            guard let row = table?.row, let header = table?.header else { return }
+            if row == 0 { table!.html += header ? "<thead>\n" : "<tbody>\n" }
+            else if row == 1, header { table!.html += "</thead>\n<tbody>\n" }
+            table!.column = 0
+            table!.html += "<tr>\n"
+        }
+
+        mutating func endTableCell() {
+            guard let column = table?.column else { return }
+            closeFormats()
+            let tag = table!.header && table!.row == 0 ? "th" : "td"
+            let alignment = column < table!.alignments.count ? table!.alignments[column] : .none
+            table!.html += "<" + tag + (alignment == .none ? "" : " style=\"text-align:" + alignment.rawValue + "\"") + ">" + content + "</" + tag + ">\n"
+            table!.column += 1
+            content = ""
+        }
+
+        mutating func endTableRow() { table!.html += "</tr>\n"; table!.row += 1 }
+
+        mutating func endTable() {
+            if let active = table {
+                let close = active.row == 0 ? "" : active.header && active.row == 1 ? "</thead>\n" : "</tbody>\n"
+                addBlock(RenderedBlock(html: active.html + close + "</table>", paragraph: false))
+            }
+            table = nil
         }
 
         mutating func beginCode(_ language: String?) {
@@ -200,7 +247,7 @@ public enum MarkdownHTMLRenderer {
                 content = String(content.drop(while: { $0 == " " || $0 == "\t" }).reversed()
                     .drop(while: { $0 == " " || $0 == "\t" }).reversed())
                 addBlock(RenderedBlock(html: "<" + tag + ">" + content + "</" + tag + ">", paragraph: false))
-            case .list, .blockquote, .thematicBreak, .codeBlock: break
+            case .list, .blockquote, .thematicBreak, .codeBlock, .table: break
             }
             content = ""
         }
