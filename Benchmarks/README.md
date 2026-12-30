@@ -89,5 +89,20 @@ The original fixture is unchanged, measuring general parser overhead.
 
 Peak process RSS: 7,815,168 bytes (7.45 MiB), including the benchmark harness.
 
+## 30 December 2026 — inline links and automatic URLs
+
+Same host, compiler, fixture and optimized build; 57% CPU idle before the
+run, no concurrent builds or tests, no thermal or performance warnings.
+The original fixture is unchanged. This run had more background context
+switches than the preceding measurement, so timings are indicative.
+
+| Input bytes | Iterations | Parse median / p95 | HTML median / p95 | Direct HTML median / p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 926 | 100 | 0.210 / 0.349 ms | 0.064 / 0.123 ms | 0.264 / 0.435 ms |
+| 11,598 | 60 | 1.455 / 1.614 ms | 0.439 / 0.462 ms | 1.830 / 1.981 ms |
+| 115,998 | 25 | 14.739 / 16.020 ms | 4.464 / 4.937 ms | 18.582 / 19.925 ms |
+
+Peak process RSS: 8,011,776 bytes (7.64 MiB), including the benchmark harness.
+
 Run `Tools/benchmark.sh` separately from correctness tests. Compare like
 measurements and record the platform, compiler, fixture and build configuration.

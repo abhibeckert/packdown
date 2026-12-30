@@ -138,3 +138,24 @@ import Testing
         #expect(parsed.markdown == source)
     }
 }
+
+@Test func linkDocumentsRoundTripAndDenyUnsafeURLs() {
+    for source in [
+        "[A **bold** link](https://example.org/path \"A title\")",
+        "**before [label](https://example.org) after**",
+        "https://example.org/path, and [next](../next)",
+        "[a](https://example.org/a(b)c)",
+        "https\\://example.org"
+    ] {
+        let parsed = MarkdownParser.parse(source)
+        let edited = MarkdownDocument(blocks: parsed.blocks)
+        #expect(MarkdownParser.parse(edited.markdown).html == edited.html, Comment(rawValue: edited.markdown))
+        #expect(parsed.markdown == source)
+    }
+    for unsafe in ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "javascript:\u{0301}alert(1)", "java\u{0000}script:foo",
+                   "data:text/html,test", "file:///private", "https:\\example.org", " javascript:foo"] {
+        #expect(!MarkdownURL.isSafe(unsafe))
+        let doc = MarkdownDocument(blocks: [MarkdownBlock([.link(destination: unsafe, title: nil, label: [.text("Label", style: [])])])])
+        #expect(doc.html == "<p>Label</p>")
+    }
+}

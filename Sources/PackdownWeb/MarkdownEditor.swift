@@ -37,6 +37,8 @@ import PackdownCore
         _ = editor.setAttribute?("role", "textbox")
         _ = editor.setAttribute?("aria-multiline", "true")
         root.packdownApplyList = .object(applyList)
+        root.packdownFindLink = .object(findSourceLink)
+        root.packdownSafeURL = .object(safeURL)
         _ = root.addEventListener?("input", input)
         _ = root.addEventListener?("keydown", keydown)
         _ = root.addEventListener?("click", click)
@@ -83,7 +85,7 @@ import PackdownCore
         if target.nodeName.string == "INPUT", target.hasAttribute?("data-packdown-task").boolean == true {
             _ = target.toggleAttribute?("checked", target.checked.boolean == true)
         }
-        if event.inputType.string == "insertText", ["*", "_", "~", " "].contains(event.data.string ?? "") {
+        if event.inputType.string == "insertText", ["*", "_", "~", " ", ")", ">"].contains(event.data.string ?? "") {
             // execCommand cannot be called recursively from its input event.
             // Schedule after native typing finishes its undo transaction.
             _ = JSObject.global.setTimeout?(typedRule, 0, root)
@@ -94,7 +96,7 @@ import PackdownCore
 
     private static let typedRule = JSClosure { args in
         guard let root = args.first?.object, root.isConnected.boolean == true else { return .undefined }
-        if !applyTypedTask(root), !applyTypedQuote(root), !applyTypedList(root) { applyTypedFormat(root) }
+        if !applyTypedTask(root), !applyTypedQuote(root), !applyTypedList(root), !applyTypedLink(root) { applyTypedFormat(root) }
         sync(root); updateFormats(root)
         return .undefined
     }
@@ -120,6 +122,95 @@ import PackdownCore
         _ = selection.addRange?(range)
         _ = document.execCommand?("delete", false, "")
         _ = document.execCommand?(ordered ? "insertOrderedList" : "insertUnorderedList", false, "")
+        return true
+    }
+
+    private struct SourceLink {
+        let start: String.Index
+        let labelStart: String.Index
+        let labelEnd: String.Index
+        let end: String.Index
+        let url: String
+        let title: String?
+        let automatic: Bool
+    }
+
+    private static func findLink(_ text: String, matching: (SourceLink) -> Bool) -> SourceLink? {
+        var opening: (start: String.Index, label: String.Index, url: String, title: String?)?
+        var result: SourceLink?
+        MarkdownParser.stream(text) { event in
+            var candidate: SourceLink?
+            switch event.kind {
+            case .beginLink(let url, let title):
+                opening = (event.range.lowerBound, event.range.upperBound, url, title)
+            case .endLink:
+                if let start = opening {
+                    candidate = SourceLink(start: start.start, labelStart: start.label, labelEnd: event.range.lowerBound,
+                        end: event.range.upperBound, url: start.url, title: start.title, automatic: false)
+                }
+                opening = nil
+            case .automaticLink(let url):
+                let angled = text[event.range].hasPrefix("<")
+                candidate = SourceLink(start: event.range.lowerBound,
+                    labelStart: angled ? text.index(after: event.range.lowerBound) : event.range.lowerBound,
+                    labelEnd: angled ? text.index(before: event.range.upperBound) : event.range.upperBound,
+                    end: event.range.upperBound, url: url, title: nil, automatic: true)
+            default: break
+            }
+            if let candidate, matching(candidate) { result = candidate; return false }
+            return true
+        }
+        return result
+    }
+
+    private static let safeURL = JSClosure { args in
+        .boolean(args.first?.string.map { MarkdownURL.isSafe($0) } ?? false)
+    }
+
+    // Source-mode link ranges come from the same parser, rather than from a
+    // second approximation of its syntax in the JavaScript toolbar.
+    private static let findSourceLink = JSClosure { args in
+        guard args.count >= 4, let root = args[0].object, let text = args[1].string,
+              let from = args[2].number, let to = args[3].number else { return .undefined }
+        if let link = findLink(text, matching: {
+            $0.start.utf16Offset(in: text) <= Int(from) && $0.end.utf16Offset(in: text) >= Int(to)
+        }) {
+            _ = root.packdownFoundLink?(link.start.utf16Offset(in: text), link.labelStart.utf16Offset(in: text),
+                link.labelEnd.utf16Offset(in: text), link.end.utf16Offset(in: text), link.url,
+                link.title.map { JSValue.string(JSString($0)) } ?? .null, link.automatic)
+        }
+        return .undefined
+    }
+
+    private static func applyTypedLink(_ root: JSObject) -> Bool {
+        guard root.packdownApplyingRule.boolean != true,
+              let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              node.nodeType.number == 3, editor.contains?(node).boolean == true,
+              node.parentElement.object?.closest?("a").object == nil,
+              let text = node.nodeValue.string, let offset = selection.anchorOffset.number,
+              Int(offset) <= text.utf16.count else { return false }
+        let end = String.Index(utf16Offset: Int(offset), in: text)
+        let prefix = String(text[..<end])
+        let trailingSpace = prefix.last == " " || prefix.last == "\t"
+        let candidate = trailingSpace ? String(prefix.dropLast()) : prefix
+        guard !candidate.isEmpty,
+              let link = findLink(candidate, matching: { $0.end == candidate.endIndex }),
+              !link.automatic || trailingSpace || candidate.last == ">",
+              let range = document.createRange?().object else { return false }
+        let syntax = String(candidate[link.start..<link.end])
+        let html = MarkdownHTMLRenderer.render(syntax)
+        guard html.hasPrefix("<p>"), html.hasSuffix("</p>") else { return false }
+        root.packdownApplyingRule = .boolean(true)
+        _ = range.setStart?(node, link.start.utf16Offset(in: candidate))
+        _ = range.setEnd?(node, Int(offset))
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("insertHTML", false,
+            editableHTML(String(html.dropFirst(3).dropLast(4))) + (trailingSpace ? " " : ""))
+        if !trailingSpace { _ = root.packdownAfterLink?() }
+        root.packdownApplyingRule = .boolean(false)
         return true
     }
 
@@ -313,7 +404,13 @@ import PackdownCore
         // MVP accepts plain text only. Rich semantic paste is a later phase.
         guard let plain = event.clipboardData.object?.getData?("text/plain").string else { return .undefined }
         _ = event.preventDefault?()
-        _ = document.execCommand?("insertText", false, plain)
+        if let link = findLink(plain, matching: { $0.start == plain.startIndex && $0.end == plain.endIndex }),
+           link.automatic {
+            let html = MarkdownHTMLRenderer.render(plain)
+            _ = document.execCommand?("insertHTML", false, editableHTML(String(html.dropFirst(3).dropLast(4))))
+        } else {
+            _ = document.execCommand?("insertText", false, plain)
+        }
         sync(root)
         return .undefined
     }
@@ -412,6 +509,7 @@ import PackdownCore
         let item = inside ? selectedListItem(editor) : nil
         let list = item?.parentElement.object?.nodeName.string
         let task = item.flatMap { root.packdownTaskBox?($0).object } != nil
+        _ = root.packdownUpdateLink?()
         _ = root.packdownUpdateList?(task ? "task" : list == "OL" ? "ordered" : (list == "UL" ? "unordered" : "none"))
         let context = inside ? selectedIndentContext(editor) : nil
         _ = root.packdownUpdateIndent?(context != nil, context.map { canIndent($0) } ?? false, context != nil)
@@ -533,6 +631,19 @@ import PackdownCore
                 node.style.object?.textDecorationLine.string?.split(separator: " ").contains("line-through") == true { formats.insert(.strikethrough) }
             if node.style.object?.fontWeight.string == "normal" { formats.remove(.bold) }
             if node.style.object?.fontStyle.string == "normal" { formats.remove(.italic) }
+            if tag == "A", let destination = node.getAttribute?("href").string, MarkdownURL.isSafe(destination) {
+                let preceding = current
+                current = []
+                if let children = node.childNodes.object {
+                    for i in 0..<Int(children.length.number ?? 0) {
+                        if let child = children[i].object { walk(child, style: formats) }
+                    }
+                }
+                let label = current
+                current = preceding
+                current.append(.link(destination: destination, title: node.getAttribute?("title").string, label: label))
+                return
+            }
             if let children = node.childNodes.object {
                 for i in 0..<Int(children.length.number ?? 0) {
                     if let child = children[i].object { walk(child, style: formats) }

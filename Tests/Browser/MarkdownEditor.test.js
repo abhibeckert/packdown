@@ -482,6 +482,88 @@ export function registerTests(test) {
         source.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
         equal(f.field.value,'> Quoted\n');
     });
+    test('inline links render safely and the contextual toolbar adds edits and removes them', async context => {
+        const f=await fixture(context,'Plain [**link**](/old "Title") [Unsafe](javascript:alert(1))');
+        equal(f.editor.querySelectorAll('a').length,1);
+        equal(f.editor.querySelector('a strong').textContent,'link');
+        const button=f.root.querySelector('[data-markdown-action=link]');
+        const panel=f.root.querySelector('[data-markdown-link-panel]'),url=panel.querySelector('input');
+        const type=value=>{url.value=value;url.dispatchEvent(new Event('input',{bubbles:true}));};
+        const close=()=>url.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+        f.editor.focus();f.root.querySelector('[data-markdown-action=menu]').click();
+        select(f.editor.querySelector('p').firstChild,0);
+        document.dispatchEvent(new Event('selectionchange'));equal(button.inert,false);
+        select(f.editor.querySelector('p').firstChild,0,5);
+        document.dispatchEvent(new Event('selectionchange'));equal(button.inert,false);
+        button.click();equal(panel.hidden,false);
+        type('javascript:alert(1)');equal(panel.hidden,false);
+        equal(f.editor.querySelectorAll('a').length,1);
+        type('https://example.org');equal(panel.hidden,false);equal(document.activeElement,url);
+        equal(f.editor.querySelector('a').getAttribute('href'),'https://example.org');
+        type('/new');equal(f.editor.querySelector('a').getAttribute('href'),'/new');
+        type('');equal(f.editor.querySelectorAll('a').length,1);
+        type('/again');equal(f.editor.querySelector('a').getAttribute('href'),'/again');
+        close();equal(panel.hidden,true);
+    });
+    test('link button remains present and can insert at a collapsed caret', async context => {
+        const f=await fixture(context,'Before ');f.editor.focus();
+        select(f.editor.querySelector('p').firstChild,7);
+        document.dispatchEvent(new Event('selectionchange'));
+        const button=f.root.querySelector('[data-markdown-action=link]');
+        f.root.querySelector('[data-markdown-action=menu]').click();equal(button.inert,false);
+        button.click();const panel=f.root.querySelector('[data-markdown-link-panel]');
+        const url=panel.querySelector('input');
+        url.value='https';url.dispatchEvent(new Event('input',{bubbles:true}));
+        url.value='https://example.org';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.editor.querySelector('a')?.textContent,'https://example.org',f.editor.innerHTML);
+        equal(f.output.value,'Before [https://example.org](https://example.org)');
+    });
+    test('Escape cancels live URL changes while Enter keeps them', async context => {
+        const original='Before [**Label**](</old> "Title")';
+        const f=await fixture(context,original);f.editor.focus();
+        select(f.editor.querySelector('strong').firstChild,2);
+        document.dispatchEvent(new Event('selectionchange'));
+        const button=f.root.querySelector('[data-markdown-action=link]');
+        f.root.querySelector('[data-markdown-action=menu]').click();button.click();
+        const panel=f.root.querySelector('[data-markdown-link-panel]'),url=panel.querySelector('input');
+        const type=value=>{url.value=value;url.dispatchEvent(new Event('input',{bubbles:true}));};
+        type('/new');type('');type('/again');
+        url.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        equal(panel.hidden,true);equal(f.output.value,original);equal(f.editor.querySelector('a').getAttribute('href'),'/old');
+        equal(f.editor.querySelector('a').getAttribute('title'),'Title');
+    });
+    test('source link editing uses exact parser ranges and preserves label formatting and title', async context => {
+        const f=prototype('[**Label**](/old "Title")');context.mount(f.field);await f.mount();f.field.mode='markdown';
+        const source=f.field.sourceEditor,button=f.root.querySelector('[data-markdown-action=link]');
+        source.focus();source.setSelectionRange(4,4);source.dispatchEvent(new Event('select'));
+        equal(button.inert,false);button.click();
+        const panel=f.root.querySelector('[data-markdown-link-panel]'),url=panel.querySelector('input');
+        equal(url.value,'/old');url.value='/new(a)';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.field.value,'[**Label**](/new\\(a\\) "Title")');
+        url.value='';url.dispatchEvent(new Event('input',{bubbles:true}));
+        equal(f.field.value,'**Label**');
+    });
+    test('source Escape restores untouched link spelling and selection', async context => {
+        const original='[**Label**](</old> "Title")';
+        const f=prototype(original);context.mount(f.field);await f.mount();f.field.mode='markdown';
+        const source=f.field.sourceEditor,button=f.root.querySelector('[data-markdown-action=link]');
+        source.focus();source.setSelectionRange(4,4);source.dispatchEvent(new Event('select'));
+        button.click();const panel=f.root.querySelector('[data-markdown-link-panel]'),url=panel.querySelector('input');
+        url.value='/new';url.dispatchEvent(new Event('input',{bubbles:true}));
+        url.value='';url.dispatchEvent(new Event('input',{bubbles:true}));
+        url.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        equal(panel.hidden,true);equal(f.field.value,original);equal(source.selectionStart,4);equal(source.selectionEnd,4);
+    });
+    test('typing Markdown link syntax and automatic URLs creates editable links', async context => {
+        const f=await fixture(context,'');f.editor.focus();select(f.editor.querySelector('p'),0);
+        insert('[Label](/docs');insert(')');
+        await new Promise(resolve=>setTimeout(resolve,60));
+        equal(f.editor.querySelector('a')?.getAttribute('href'),'/docs',f.editor.innerHTML);
+        enter(f.editor);insert('https://example.org');insert(' ');
+        await new Promise(resolve=>setTimeout(resolve,60));
+        equal(f.editor.querySelectorAll('a').length,2,f.editor.innerHTML);
+        equal(f.editor.querySelectorAll('a')[1].getAttribute('href'),'https://example.org');
+    });
     test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
         const source = 'First  paragraph.\n\nSecond paragraph.';
         const f = await fixture(context,source);

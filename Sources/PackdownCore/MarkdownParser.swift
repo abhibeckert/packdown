@@ -14,6 +14,8 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginStrong, endStrong
         case beginEmphasis, endEmphasis
         case beginStrikethrough, endStrikethrough
+        case beginLink(destination: String, title: String?), endLink
+        case automaticLink(String)
         case text(String)
         case hardBreak, softBreak
     }
@@ -291,7 +293,7 @@ public enum MarkdownParser {
                     while containers.count > quote { guard closeContainer(position) else { return nil } }
                 }
                 blankBeforeBlock = true
-                return (position, true)
+                return (indentation(position).0, true)
             }
             if prefix.matched < containers.count {
                 let frame = containers[prefix.matched]
@@ -314,7 +316,7 @@ public enum MarkdownParser {
             if blankBeforeBlock, containers.last?.isQuote == false { containers[containers.count - 1].loose = true }
             blankBeforeBlock = false
             while true {
-                if !nonblank(position) { return (position, true) }
+                if !nonblank(position) { return (indentation(position).0, true) }
                 if openedItem, let task = taskOpening(position) {
                     guard emit(.taskMarker(checked: task.checked), position, task.finish) else { return nil }
                     position = indentation(task.finish).0
@@ -350,6 +352,7 @@ public enum MarkdownParser {
             var events: [String.Index: (MarkdownEvent.Kind, String.Index)] = [:]
             var p = start
             var prior = previous
+            var link: (match: LinkSyntax.Match, floor: Int)?
             func pop() -> Opening {
                 let item = pending.removeLast()
                 counts[item.marker, default: 0] -= 1
@@ -358,6 +361,14 @@ public enum MarkdownParser {
             while p < limit {
                 let char = source[p]
                 let next = after(p)
+                if let active = link, p == active.match.labelEnd {
+                    while pending.count > active.floor { _ = pop() }
+                    events[p] = (.endLink, active.match.finish)
+                    p = active.match.finish
+                    prior = ")"
+                    link = nil
+                    continue
+                }
                 if isNewline(char) {
                     if !continuation(next) { break }
                     prior = char; p = contentStart(next); continue
@@ -367,6 +378,26 @@ public enum MarkdownParser {
                     if isNewline(escaped), !continuation(after(next)) { break }
                     prior = escaped
                     p = isNewline(escaped) ? contentStart(after(next)) : after(next)
+                    continue
+                }
+                if link == nil, char == "[",
+                   let match = LinkSyntax.inline(source, at: p, limit: limit) {
+                    // Image syntax is reserved for the image feature; do not
+                    // auto-link its destination while it remains literal.
+                    if prior == "!" { p = match.finish; prior = ")"; continue }
+                    events[p] = (.beginLink(destination: match.destination, title: match.title), match.labelStart)
+                    link = (match, pending.count)
+                    p = match.labelStart
+                    prior = nil
+                    continue
+                }
+                if link == nil,
+                   ((char == "<" && next < limit && LinkSyntax.httpPrefix(source, at: next, limit: limit)) ||
+                    ((char == "h" || char == "H") && LinkSyntax.boundary(prior) && LinkSyntax.httpPrefix(source, at: p, limit: limit))),
+                   let automatic = LinkSyntax.automatic(source, at: p, limit: limit, previous: prior,
+                       trim: Set(counts.filter { $0.value > 0 }.keys)) {
+                    events[p] = (.automaticLink(automatic.url), automatic.finish)
+                    p = automatic.finish; prior = automatic.url.last
                     continue
                 }
                 guard (char == "*" || char == "_" || char == "~"), prior != char else {
@@ -389,7 +420,8 @@ public enum MarkdownParser {
                 var consumed = 0
                 if canClose {
                     while consumed < length, counts[char, default: 0] > 0 {
-                        guard let candidate = pending.lastIndex(where: { $0.marker == char }) else { break }
+                        guard let candidate = pending.lastIndex(where: { $0.marker == char }),
+                              candidate >= (link?.floor ?? 0) else { break }
                         let available = pending[candidate].positions.count - 1
                         // A one/two-marker run that can open as well as close
                         // starts nested emphasis rather than stealing the
@@ -547,7 +579,7 @@ public enum MarkdownParser {
                     index = following
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" || escaped == ">" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" || escaped == ">" || escaped == "(" || escaped == "<" || escaped == ":" || escaped == "!" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -558,7 +590,12 @@ public enum MarkdownParser {
                 }
             }
 
-            if inlinePlan == nil, (char == "*" || char == "_" || char == "~"), previous != char {
+            if inlinePlan == nil, (
+                ((char == "*" || char == "_" || char == "~") && previous != char) ||
+                char == "[" ||
+                ((char == "h" || char == "H") && LinkSyntax.boundary(previous) && LinkSyntax.httpPrefix(source, at: index, limit: limit)) ||
+                (char == "<" && next < limit && LinkSyntax.httpPrefix(source, at: next, limit: limit))
+            ) {
                 appendSpaces(until: index)
                 guard flush(index) else { return false }
                 inlinePlan = formattingPlan(from: index, previous: previous)
@@ -604,6 +641,7 @@ enum MarkdownDocumentBuilder {
             else { lists[lists.count - 1].item.append(block) }
         }
         var inlines: [MarkdownInline] = []
+        var link: (destination: String, title: String?, outer: [MarkdownInline])?
         var formats = ActiveFormats()
         var text = ""
         func flush() {
@@ -643,6 +681,21 @@ enum MarkdownDocumentBuilder {
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough:
                 flush()
                 formats.apply(event.kind)
+            case .beginLink(let destination, let title):
+                flush()
+                link = (destination, title, inlines)
+                inlines = []
+            case .endLink:
+                flush()
+                if let active = link {
+                    let label = inlines
+                    inlines = active.outer
+                    inlines.append(.link(destination: active.destination, title: active.title, label: label))
+                }
+                link = nil
+            case .automaticLink(let url):
+                flush()
+                inlines.append(.link(destination: url, title: nil, label: [.text(url, style: formats.style)]))
             case .text(let value): text += value
             case .hardBreak:
                 flush()

@@ -240,7 +240,7 @@
     "name" : "HTML in bold"
   },
   {
-    "html" : "<h2>Title</h2>\n<ul>\n<li>Item</li>\n</ul>\n<blockquote>\n<p>Quote</p>\n</blockquote>\n<p>`code` [link](https://example.org)</p>",
+    "html" : "<h2>Title</h2>\n<ul>\n<li>Item</li>\n</ul>\n<blockquote>\n<p>Quote</p>\n</blockquote>\n<p>`code` <a href=\"https://example.org\">link</a></p>",
     "markdown" : "## Title\n- Item\n> Quote\n\n`code` [link](https://example.org)",
     "name" : "Heading followed by lists, quotes and unsupported inline syntax"
   },
@@ -250,7 +250,7 @@
     "name" : "Fenced code remains literal"
   },
   {
-    "html" : "<p>[&lt;a&gt;](https://example.org?a=1&amp;b=2)</p>",
+    "html" : "<p><a href=\"https://example.org?a=1&amp;b=2\">&lt;a&gt;</a></p>",
     "markdown" : "[<a>](https://example.org?a=1&b=2)",
     "name" : "Link with HTML characters"
   },
@@ -520,7 +520,7 @@
     "name" : "Generated 030"
   },
   {
-    "html" : "<p> b__é_<em>**&amp;&gt;**é &lt;&amp;&gt;é&quot;&#39;a</em> &quot;👩🏽‍💻****\\&lt;&́a&́</p>",
+    "html" : "<p> b__é_<em>**&amp;&gt;**é &lt;&amp;&gt;é&quot;&#39;a</em> &quot;👩🏽‍💻****&lt;&́a&́</p>",
     "markdown" : " b__é___**&_>***é <&>é*\"'a_\n\"👩🏽‍💻****\\<&́a&́",
     "name" : "Generated 031"
   },
@@ -700,7 +700,7 @@
     "name" : "Generated 066"
   },
   {
-    "html" : "<p>\\&lt;&amp;\t<br> </p>",
+    "html" : "<p>&lt;&amp;\t<br> </p>",
     "markdown" : "\\<&\t    \n ",
     "name" : "Generated 067"
   },
@@ -755,7 +755,7 @@
     "name" : "Generated 077"
   },
   {
-    "html" : "<p>  \\&lt;👩🏽‍💻&quot; \\ ́*<strong>​</strong>é  &#39;</p>",
+    "html" : "<p>  &lt;👩🏽‍💻&quot; \\ ́*<strong>​</strong>é  &#39;</p>",
     "markdown" : "  \\<👩🏽‍💻\" \\ ́***​**é  '\n",
     "name" : "Generated 078"
   },
@@ -1408,5 +1408,96 @@
     "name": "Empty blockquote",
     "markdown": ">",
     "html": "<blockquote>\n</blockquote>"
-  }
+  },
+  {
+    "name": "Inline link and title",
+    "markdown": "[A **bold** link](https://example.org/path \"A title\")",
+    "html": "<p><a href=\"https://example.org/path\" title=\"A title\">A <strong>bold</strong> link</a></p>"
+  },
+  {
+    "name": "Relative and fragment links",
+    "markdown": "[Next](../next) [Top](#top) [Mail](mailto:hello@example.org)",
+    "html": "<p><a href=\"../next\">Next</a> <a href=\"#top\">Top</a> <a href=\"mailto:hello@example.org\">Mail</a></p>"
+  },
+  {
+    "name": "Balanced destination parentheses",
+    "markdown": "[Page](https://example.org/a(b)c)",
+    "html": "<p><a href=\"https://example.org/a(b)c\">Page</a></p>"
+  },
+  {
+    "name": "Escaped bracket label and paren destination",
+    "markdown": "[a \\[b\\]](/a\\(b\\))",
+    "html": "<p><a href=\"/a(b)\">a [b]</a></p>"
+  },
+  {
+    "name": "Title attribute escaping",
+    "markdown": "[Link](/page 'A \"quote\" & <x>')",
+    "html": "<p><a href=\"/page\" title=\"A &quot;quote&quot; &amp; &lt;x&gt;\">Link</a></p>"
+  },
+  {
+    "name": "Angle destination",
+    "markdown": "[Link](<https://example.org?q=a&b=c>)",
+    "html": "<p><a href=\"https://example.org?q=a&amp;b=c\">Link</a></p>"
+  },
+  {
+    "name": "Basic URL punctuation",
+    "markdown": "Visit https://example.org/path, or (http://example.net).",
+    "html": "<p>Visit <a href=\"https://example.org/path\">https://example.org/path</a>, or (<a href=\"http://example.net\">http://example.net</a>).</p>"
+  },
+  {
+    "name": "Angle autolink",
+    "markdown": "<https://example.org?q=a&b=c>",
+    "html": "<p><a href=\"https://example.org?q=a&amp;b=c\">https://example.org?q=a&amp;b=c</a></p>"
+  },
+  {
+    "name": "Automatic URL inside strong",
+    "markdown": "**https://example.org/a_b**",
+    "html": "<p><a href=\"https://example.org/a_b\"><strong>https://example.org/a_b</strong></a></p>"
+  },
+  {
+    "name": "Link inside emphasis",
+    "markdown": "**before [label](https://example.org) after**",
+    "html": "<p><strong>before </strong><a href=\"https://example.org\"><strong>label</strong></a><strong> after</strong></p>"
+  },
+  {
+    "name": "A label contains no nested anchors",
+    "markdown": "[outer [inner](/inside)](/outside)",
+    "html": "<p><a href=\"/outside\">outer [inner](/inside)</a></p>"
+  },
+  {
+    "name": "Unsafe link schemes stay literal",
+    "markdown": "[Bad](javascript:alert(1)) [Bad](data:text/html,test) [Bad](vbscript:foo)",
+    "html": "<p>[Bad](javascript:alert(1)) [Bad](data:text/html,test) [Bad](vbscript:foo)</p>"
+  },
+  {
+    "name": "Unicode obfuscated unsafe scheme",
+    "markdown": "[Bad](javascript:́alert(1))",
+    "html": "<p>[Bad](javascript:́alert(1))</p>"
+  },
+  {
+    "name": "Obfuscated unsafe scheme with control",
+    "markdown": "[Bad](java\u0000script:alert(1))",
+    "html": "<p>[Bad](java\u0000script:alert(1))</p>"
+  },
+  {
+    "name": "Literal unlinked URL",
+    "markdown": "https\\://example.org",
+    "html": "<p>https://example.org</p>"
+  },
+  {
+    "name": "Unsupported image stays literal",
+    "markdown": "![alt](https://example.org/image.png)",
+    "html": "<p>![alt](https://example.org/image.png)</p>"
+  },
+  {
+    "name": "URL boundary",
+    "markdown": "xhttps://example.org and https://example.org.",
+    "html": "<p>xhttps://example.org and <a href=\"https://example.org\">https://example.org</a>.</p>"
+  },
+  {
+    "name": "Quoted link",
+    "markdown": "> [Quote](/docs)",
+    "html": "<blockquote>\n<p><a href=\"/docs\">Quote</a></p>\n</blockquote>"
+  },
+  {"name": "Whitespace-only quote marker keeps the same quote", "markdown": ">   \n> Text", "html": "<blockquote>\n<p>Text</p>\n</blockquote>"}
 ]

@@ -27,10 +27,22 @@ public enum MarkdownInline: Equatable, Sendable {
     case text(String, style: MarkdownStyle)
     case hardBreak(style: MarkdownStyle)
     case softBreak(style: MarkdownStyle)
+    indirect case link(destination: String, title: String?, label: [MarkdownInline])
 
     public var style: MarkdownStyle {
         switch self {
         case .text(_, let style), .hardBreak(let style), .softBreak(let style): style
+        case .link(_, _, let label): label.dropFirst().reduce(label.first?.style ?? []) { $0.intersection($1.style) }
+        }
+    }
+
+    func removing(_ style: MarkdownStyle) -> Self {
+        switch self {
+        case .text(let text, let formats): .text(text, style: formats.subtracting(style))
+        case .hardBreak(let formats): .hardBreak(style: formats.subtracting(style))
+        case .softBreak(let formats): .softBreak(style: formats.subtracting(style))
+        case .link(let destination, let title, let label):
+            .link(destination: destination, title: title, label: label.map { $0.removing(style) })
         }
     }
 }
@@ -165,28 +177,7 @@ public struct MarkdownDocument: Equatable, Sendable {
                 .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
         }
         if case .thematicBreak = block.kind { return "---" }
-        var result = ""
-        var nesting = InlineNesting()
-        let inlines = block.inlines
-        var ends: [MarkdownStyle: Int] = [:]
-        for (index, inline) in inlines.enumerated() {
-            // If several formats start together, put the longer-lived one
-            // outside. This avoids needless closing/reopening in Markdown.
-            for format in MarkdownStyle.ordered where inline.style.contains(format) && (ends[format] ?? -1) < index {
-                ends[format] = inlines[index...].firstIndex(where: { !$0.style.contains(format) }).map { $0 - 1 } ?? inlines.count - 1
-            }
-            let order = MarkdownStyle.ordered.sorted { (ends[$0] ?? -1) > (ends[$1] ?? -1) }
-            result += nesting.transition(to: inline.style, order: order, open: { $0.marker }, close: { $0.marker })
-            switch inline {
-            case .text(let value, _):
-                result += escapeMarkdown(value)
-            case .hardBreak:
-                result += "  \n"
-            case .softBreak:
-                result += "\n"
-            }
-        }
-        result += nesting.transition(to: [], open: { $0.marker }, close: { $0.marker })
+        let result = renderInlines(block.inlines)
         switch block.kind {
         case .paragraph:
             return protectBlockSyntax(result)
@@ -206,6 +197,37 @@ public struct MarkdownDocument: Equatable, Sendable {
             }
             return String(repeating: "#", count: level) + (title.isEmpty ? "" : " " + title)
         }
+    }
+
+    private static func renderInlines(_ inlines: [MarkdownInline], insideLink: Bool = false) -> String {
+        var result = ""
+        var nesting = InlineNesting()
+        var ends: [MarkdownStyle: Int] = [:]
+        for (index, inline) in inlines.enumerated() {
+            // If several formats start together, put the longer-lived one
+            // outside. This avoids needless closing/reopening in Markdown.
+            for format in MarkdownStyle.ordered where inline.style.contains(format) && (ends[format] ?? -1) < index {
+                ends[format] = inlines[index...].firstIndex(where: { !$0.style.contains(format) }).map { $0 - 1 } ?? inlines.count - 1
+            }
+            let order = MarkdownStyle.ordered.sorted { (ends[$0] ?? -1) > (ends[$1] ?? -1) }
+            result += nesting.transition(to: inline.style, order: order, open: { $0.marker }, close: { $0.marker })
+            switch inline {
+            case .text(let value, _):
+                result += escapeMarkdown(value, protectURLs: !insideLink)
+            case .hardBreak:
+                result += "  \n"
+            case .softBreak:
+                result += "\n"
+            case .link(let destination, let title, let label):
+                let text = renderInlines(label.map { $0.removing(inline.style) }, insideLink: true)
+                guard MarkdownURL.isSafe(destination) else { result += text; continue }
+                let url = destination.map { ["(", ")", "<", ">"].contains($0) ? "\\" + String($0) : String($0) }.joined()
+                let suffix = title.map { " \"" + $0.map { $0 == "\\" || $0 == "\"" ? "\\" + String($0) : String($0) }.joined() + "\"" } ?? ""
+                result += "[" + text + "](" + url + suffix + ")"
+            }
+        }
+        result += nesting.transition(to: [], open: { $0.marker }, close: { $0.marker })
+        return result
     }
 
     private static func renderList(_ list: MarkdownList, alternate: Bool = false) -> String {
@@ -264,10 +286,15 @@ public struct MarkdownDocument: Equatable, Sendable {
         }.joined(separator: "\n")
     }
 
-    private static func escapeMarkdown(_ text: String) -> String {
+    private static func escapeMarkdown(_ text: String, protectURLs: Bool) -> String {
         var output = ""
-        for character in text {
-            if character == "\\" || character == "*" || character == "_" || character == "~" { output += "\\" }
+        for index in text.indices {
+            let character = text[index]
+            if protectURLs, character == ":", text[index...].hasPrefix("://"),
+               output.suffix(5).lowercased().hasSuffix("http") || output.suffix(5).lowercased().hasSuffix("https") {
+                output += "\\"
+            }
+            if character == "\\" || character == "*" || character == "_" || character == "~" || character == "[" || character == "]" { output += "\\" }
             output.append(character)
         }
         return output

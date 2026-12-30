@@ -17,6 +17,10 @@ public enum MarkdownHTMLRenderer {
             case .endParagraph: writer.endBlock(.paragraph)
             case .endHeading(let level): writer.endBlock(.heading(level))
             case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough: formats.apply(event.kind)
+            case .beginLink(let destination, let title): writer.beginLink(destination, title: title)
+            case .endLink: writer.endLink()
+            case .automaticLink(let url):
+                writer.append(.link(destination: url, title: nil, label: [.text(url, style: formats.style)]))
             case .text(let value): writer.append(.text(value, style: formats.style))
             case .hardBreak: writer.append(.hardBreak(style: formats.style))
             case .softBreak: writer.append(.softBreak(style: formats.style))
@@ -153,19 +157,55 @@ public enum MarkdownHTMLRenderer {
             content = ""
         }
 
+        mutating func closeFormats() {
+            content += nesting.transition(to: [], open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
+        }
+
+        mutating func beginLink(_ destination: String, title: String?) {
+            closeFormats()
+            content += "<a href=\"" + Self.escaped(destination) + "\""
+            if let title { content += " title=\"" + Self.escaped(title) + "\"" }
+            content += ">"
+        }
+
+        mutating func endLink() {
+            closeFormats()
+            content += "</a>"
+        }
+
+        static func escaped(_ value: String) -> String {
+            var output = ""
+            appendEscaped(value, to: &output)
+            return output
+        }
+
+        static func appendEscaped(_ value: String, to output: inout String) {
+            for character in value {
+                switch character {
+                case "&": output += "&amp;"
+                case "<": output += "&lt;"
+                case ">": output += "&gt;"
+                case "\"": output += "&quot;"
+                case "'": output += "&#39;"
+                default: output.append(character)
+                }
+            }
+        }
+
         mutating func append(_ inline: MarkdownInline) {
-            content += nesting.transition(to: inline.style, open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
+            if case .link = inline {} else {
+                content += nesting.transition(to: inline.style, open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
+            }
             switch inline {
             case .text(let value, _):
-                for character in value {
-                    switch character {
-                    case "&": content += "&amp;"
-                    case "<": content += "&lt;"
-                    case ">": content += "&gt;"
-                    case "\"": content += "&quot;"
-                    case "'": content += "&#39;"
-                    default: content.append(character)
-                    }
+                Self.appendEscaped(value, to: &content)
+            case .link(let destination, let title, let label):
+                if MarkdownURL.isSafe(destination) {
+                    beginLink(destination, title: title)
+                    for part in label { append(part) }
+                    endLink()
+                } else {
+                    for part in label { append(part) }
                 }
             case .hardBreak: content += "<br>"
             case .softBreak: content += " "

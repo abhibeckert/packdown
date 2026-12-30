@@ -204,3 +204,21 @@ private struct MeasuredSource: Collection {
     #expect(!completed)
     #expect(reads.count < 20)
 }
+
+@Test func linkSyntaxStreamsOriginalRanges() {
+    let source = "[**label**](/docs \"Title\") and https://example.org"
+    var markers: [String] = []
+    MarkdownParser.stream(source) { event in
+        switch event.kind {
+        case .beginLink(let destination, let title):
+            #expect(destination == "/docs")
+            #expect(title == "Title")
+            markers.append(String(source[event.range]))
+        case .endLink, .automaticLink:
+            markers.append(String(source[event.range]))
+        default: break
+        }
+        return true
+    }
+    #expect(markers == ["[", "](/docs \"Title\")", "https://example.org"])
+}

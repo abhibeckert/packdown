@@ -56,6 +56,17 @@ function formatIcon(action) {
     return svg;
 }
 
+function linkIcon() {
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 90 68');svg.setAttribute('data-markdown-format-icon','');
+    svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+    const path=document.createElementNS(ns,'path');
+    path.setAttribute('d','M37 18L48 7A18 18 0 0 1 74 33L61 46 M53 50L42 61A18 18 0 0 1 16 35L29 22 M31 47L59 21');
+    path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
+    path.setAttribute('stroke-width','9');path.setAttribute('stroke-linecap','round');
+    svg.append(path);return svg;
+}
+
 function listIcon(type) {
     const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
     svg.setAttribute('viewBox','0 0 100 68');
@@ -169,6 +180,18 @@ export class PackdownEditor extends HTMLElement {
                 border-inline-start:3px solid color-mix(in srgb,currentColor 35%,transparent);
             }
             packdown-editor [data-markdown-editor] blockquote > :last-child {margin-block-end:0}
+            packdown-editor [data-markdown-editor] a {color:var(--markdown-link-color,LinkText)}
+            packdown-editor [data-markdown-link-panel] {
+                position:absolute;z-index:4;right:0;top:2.6rem;max-width:100%;
+                display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;
+                box-sizing:border-box;padding:.5rem;background:var(--markdown-toolbar-background,Canvas);
+                color:var(--markdown-toolbar-color,CanvasText);border:1px solid var(--markdown-effective-frame-color);
+                border-radius:.4rem;box-shadow:0 2px 8px #0003;
+            }
+            packdown-editor [data-markdown-link-panel][hidden] {display:none}
+            packdown-editor [data-markdown-link-panel] input {min-width:6em;width:15em;flex:1 1 auto;font:inherit}
+            packdown-editor [data-markdown-link-error] {flex-basis:100%;font-size:.85em}
+            packdown-editor [data-markdown-link-error]:empty {display:none}
             packdown-editor [data-markdown-editor] hr {
                 border:0;border-block-start:1px solid color-mix(in srgb,currentColor 45%,transparent);
                 margin-block:var(--markdown-paragraph-margin,1em);
@@ -275,7 +298,7 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-list-width:var(--markdown-format-button-width);
                 --markdown-strike-count:0;
                 --markdown-indent-width:0px;
-                --markdown-format-width:calc((2 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
+                --markdown-format-width:calc((3 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
                 width:var(--markdown-format-width);height:var(--markdown-toolbar-row-height);
                 transition:width var(--markdown-slide),height var(--markdown-slide);
             }
@@ -444,17 +467,17 @@ export class PackdownEditor extends HTMLElement {
                 display:block;flex:none;pointer-events:none;
                 width:auto;height:calc(68 * var(--markdown-mark-unit));
             }
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough]) {position:relative;isolation:isolate}
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])::before {
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link]) {position:relative;isolation:isolate}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])::before {
                 content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
                 width:calc(128 * var(--markdown-mark-unit));height:calc(128 * var(--markdown-mark-unit));
                 border-radius:calc(15 * var(--markdown-mark-unit));
                 background:var(--markdown-toolbar-color,ButtonText);
                 opacity:0;z-index:-1;pointer-events:none;transition:opacity 120ms ease;
             }
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough]) > svg {transition:color 120ms ease}
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])[aria-pressed=true]::before {opacity:1}
-            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])[aria-pressed=true] > svg {
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link]) > svg {transition:color 120ms ease}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])[aria-pressed=true]::before {opacity:1}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])[aria-pressed=true] > svg {
                 color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface));
             }
             @container (max-width: 420px) {
@@ -479,8 +502,8 @@ export class PackdownEditor extends HTMLElement {
                 packdown-editor [data-markdown-mode-highlight],
                 packdown-editor [data-mode-copy],
                 packdown-editor [data-markdown-mode] > button::after,
-                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])::before,
-                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough]) > svg {transition:none}
+                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link])::before,
+                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough],[data-markdown-action=link]) > svg {transition:none}
             }
             packdown-editor textarea[data-markdown-source] {
                 display:block;box-sizing:border-box;width:100%;flex:1 1 auto;min-height:6em;
@@ -505,11 +528,15 @@ export class PackdownEditor extends HTMLElement {
             <div data-markdown-menu role="toolbar" aria-label="Formatting tools" hidden>
                 <div data-markdown-menu-content>
                     <div data-markdown-actions inert>
-                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
+                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><button type="button" data-markdown-action="link" aria-label="Link" aria-pressed="false" aria-expanded="false"></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
                         <packdown-switch data-markdown-mode label="Editor mode"></packdown-switch>
                     </div>
                 </div>
             </div>
+        </div>
+        <div data-markdown-link-panel hidden role="group" aria-label="Edit link">
+            <input data-markdown-link-url type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Link URL" placeholder="URL">
+            <span data-markdown-link-error role="status"></span>
         </div>
         <div data-markdown-editor></div>
         <textarea data-markdown-source aria-label="Markdown source" spellcheck="false" hidden></textarea>
@@ -533,7 +560,7 @@ export class PackdownEditor extends HTMLElement {
         }
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const action=button.dataset.markdownAction;
-            button.append(['indent','outdent'].includes(action)?indentIcon(action):formatIcon(action));
+            button.append(action==='link'?linkIcon():['indent','outdent'].includes(action)?indentIcon(action):formatIcon(action));
         }
         this.listSwitch=this.root.querySelector('[data-markdown-list]');
         this.listSwitch.allowEmptySelection=true;
@@ -555,6 +582,22 @@ export class PackdownEditor extends HTMLElement {
                 this.updateList(this.lastListValue);
             }
         });
+        this.linkButton=this.root.querySelector('[data-markdown-action=link]');
+        this.linkPanel=this.root.querySelector('[data-markdown-link-panel]');
+        this.linkURL=this.linkPanel.querySelector('input');
+        this.linkPanel.addEventListener('input',event=>{event.stopPropagation();this.applyLink();});
+        this.root.packdownUpdateLink=()=>this.updateLink();
+        this.root.packdownAfterLink=()=>this.afterLink();
+        this.root.packdownFoundLink=(start,labelStart,labelEnd,end,url,title,automatic)=>{
+            this.foundLink={start,labelStart,labelEnd,end,url,title,automatic};
+        };
+        this.linkPanel.addEventListener('keydown',event=>{
+            if(event.key==='Enter'){event.preventDefault();event.stopPropagation();this.closeLinkPanel(true);}
+            if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.cancelLinkPanel();}
+        });
+        this.linkPanel.addEventListener('focusout',()=>setTimeout(()=>{
+            if(!this.linkPanel.hidden&&!this.linkEdit?.updating&&!this.linkPanel.contains(document.activeElement)&&document.activeElement!==this.linkButton)this.closeLinkPanel(false);
+        },0));
         this.root.packdownUpdateList=value=>this.updateList(value);
         this.root.packdownSetTask=(item,checked)=>this.setTask(item,checked);
         this.root.packdownTaskBox=item=>this.taskBox(item);
@@ -604,6 +647,10 @@ export class PackdownEditor extends HTMLElement {
                 toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
             }
             const format = event.target.closest?.('[data-markdown-formatting] > button')?.dataset.markdownAction;
+            if(format==='link'){
+                event.preventDefault();event.stopImmediatePropagation();this.openLinkPanel();return;
+            }
+            if(event.target.closest?.('[data-markdown-editor] a'))event.preventDefault();
             if (this.mode === 'markdown' && format) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
@@ -612,6 +659,9 @@ export class PackdownEditor extends HTMLElement {
             }
         },true);
         this.root.addEventListener('keydown', event => {
+            if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&!this.linkPanel.contains(event.target)){
+                event.preventDefault();event.stopImmediatePropagation();this.openLinkPanel();return;
+            }
             if (event.key === 'Escape' || (event.target.closest?.('[data-markdown-mode]') &&
                 ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))) {
                 toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
@@ -765,7 +815,7 @@ export class PackdownEditor extends HTMLElement {
     set value(value) {
         const source = String(value ?? '');
         this.pendingValue = source;
-        if (this.root) this.clearStrikeRetention();
+        if (this.root) {this.clearStrikeRetention();if(this.linkPanel&&!this.linkPanel.hidden)this.closeLinkPanel(false);}
         if (this.fallback) this.fallback.value = source;
         if (this.active) {
             if (this.mode === 'markdown') {
@@ -797,6 +847,179 @@ export class PackdownEditor extends HTMLElement {
         this.listSwitch.toggleAttribute('data-expanded',!!selected);
         for(const button of this.listSwitch.querySelectorAll('button')){
             button.inert=(!selected&&button.value!=='unordered')||(button.value==='task'&&!taskVisible);
+        }
+    }
+
+    linkContext() {
+        if(this.hasAttribute('disabled')||this.hasAttribute('readonly'))return null;
+        if(this.mode==='markdown'){
+            const source=this.sourceEditor;
+            if(document.activeElement!==source)return null;
+            const {start,lines,selectionStart,selectionEnd}=this.sourceLines();
+            if(lines.length!==1)return null;
+            this.foundLink=null;
+            this.root.packdownFindLink?.(this.root,lines[0],selectionStart-start,selectionEnd-start);
+            if(this.foundLink){
+                const found=this.foundLink;
+                return {...found,start:found.start+start,end:found.end+start,
+                    labelStart:found.labelStart+start,labelEnd:found.labelEnd+start,mode:'markdown'};
+            }
+            return {mode:'markdown',start:selectionStart,end:selectionEnd,labelStart:selectionStart,labelEnd:selectionEnd};
+        }
+        const selection=window.getSelection();
+        if(!selection?.rangeCount||!this.editor.contains(selection.anchorNode)||!this.editor.contains(selection.focusNode))return null;
+        const anchor=node=>(node.nodeType===1?node:node.parentElement)?.closest('a');
+        const from=anchor(selection.anchorNode),to=anchor(selection.focusNode);
+        if(from&&from===to){
+            const range=document.createRange();range.selectNodeContents(from);
+            return {mode:'rich',range,url:from.getAttribute('href'),title:from.getAttribute('title')};
+        }
+        return {mode:'rich',range:selection.getRangeAt(0).cloneRange()};
+    }
+
+    updateLink() {
+        if(!this.linkPanel||!this.linkPanel.hidden)return;
+        const context=this.linkContext();
+        this.linkButton.setAttribute('aria-pressed',String(context?.url!=null));
+    }
+
+    openLinkPanel() {
+        if(!this.linkPanel.hidden){this.closeLinkPanel(true);return;}
+        let context=this.linkContext();
+        if(!context){(this.mode==='rich'?this.editor:this.sourceEditor).focus();context=this.linkContext();}
+        if(!context)return;
+        context.generated=context.mode==='rich'?context.range.collapsed:context.start===context.end;
+        context.originalValue=this.value;context.steps=0;
+        if(context.mode==='markdown'){
+            context.label=this.sourceEditor.value.slice(context.labelStart,context.labelEnd);
+            context.originalSelection=[this.sourceEditor.selectionStart,this.sourceEditor.selectionEnd];
+        }else context.originalRange=context.range.cloneRange();
+        this.linkEdit=context;
+        this.linkURL.value=context.url??'';
+        this.linkPanel.querySelector('[data-markdown-link-error]').textContent='';
+        this.linkPanel.hidden=false;this.linkButton.setAttribute('aria-expanded','true');
+        this.linkURL.focus();this.linkURL.select();
+    }
+
+    closeLinkPanel(restore) {
+        const edit=this.linkEdit;
+        this.linkPanel.hidden=true;this.linkEdit=null;this.linkButton.setAttribute('aria-expanded','false');
+        edit?.anchor?.removeAttribute('data-packdown-live-link');
+        if(restore&&edit?.mode===this.mode){
+            if(edit.mode==='rich'){
+                this.editor.focus();const selection=window.getSelection();
+                selection.removeAllRanges();
+                if(edit.generated&&edit.anchor?.isConnected){
+                    const range=document.createRange();range.setStartAfter(edit.anchor);range.collapse(true);selection.addRange(range);
+                }else selection.addRange(edit.range);
+            }else{
+                this.sourceEditor.focus();this.sourceEditor.setSelectionRange(edit.labelStart,edit.labelEnd);
+            }
+        }
+        this.updateLink();
+    }
+
+    cancelLinkPanel() {
+        const edit=this.linkEdit;
+        if(!edit)return;
+        edit.updating=true;
+        // Undo only native transactions initiated by this panel. Do not
+        // undo earlier document edits or canonicalize untouched source.
+        const content=edit.mode==='rich'?this.editor:this.sourceEditor;
+        content.focus();
+        for(let i=0;i<edit.steps&&this.value!==edit.originalValue;i++){
+            if(!document.execCommand('undo',false,''))break;
+        }
+        if(this.value!==edit.originalValue){
+            // A browser may coalesce its undo transactions differently.
+            // In that case restore the exact source snapshot.
+            if(edit.mode==='markdown'){
+                this.sourceEditor.value=edit.originalValue;
+                this.sourceEditor.dispatchEvent(new Event('input',{bubbles:true}));
+            }else{
+                this.mountEditor(this.root,{source:edit.originalValue,theme:this.getAttribute('render-theme')||'',force:true});
+                this.dispatchEvent(new Event('input',{bubbles:true}));
+            }
+        }
+        this.closeLinkPanel(false);content.focus();
+        if(edit.mode==='markdown')content.setSelectionRange(...edit.originalSelection);
+        else if(this.editor.contains(edit.originalRange.startContainer)&&this.editor.contains(edit.originalRange.endContainer)){
+            const selection=window.getSelection();selection.removeAllRanges();selection.addRange(edit.originalRange);
+        }
+        this.updateLink();
+    }
+
+    applyLink() {
+        const edit=this.linkEdit;
+        if(!edit||edit.updating||edit.mode!==this.mode||this.hasAttribute('readonly')||this.hasAttribute('disabled'))return;
+        const url=this.linkURL.value.trim(),remove=!url;
+        const error=this.linkPanel.querySelector('[data-markdown-link-error]');
+        if(!remove&&!this.root.packdownSafeURL?.(url)){
+            error.textContent='Enter a safe URL.';return;
+        }
+        error.textContent='';
+        if((edit.url??'')===url)return;
+        const from=this.linkURL.selectionStart,to=this.linkURL.selectionEnd,before=this.value;
+        edit.updating=true;
+        if(edit.mode==='rich'){
+            this.editor.focus();
+            const selection=window.getSelection();
+            selection.removeAllRanges();selection.addRange(edit.range);
+            if(edit.generated){
+                if(edit.anchor?.isConnected){
+                    const range=document.createRange();range.selectNode(edit.anchor);
+                    selection.removeAllRanges();selection.addRange(range);
+                }
+                if(remove){
+                    document.execCommand('delete',false,'');edit.anchor=null;
+                }else{
+                    const anchor=document.createElement('a');anchor.setAttribute('href',url);anchor.textContent=url;
+                    anchor.dataset.packdownLiveLink='';
+                    document.execCommand('insertHTML',false,anchor.outerHTML);
+                    edit.anchor=this.editor.querySelector('a[data-packdown-live-link]');
+                }
+            }else{
+                document.execCommand(remove?'unlink':'createLink',false,remove?'':url);
+            }
+            if(selection.rangeCount){
+                edit.range=selection.getRangeAt(0).cloneRange();
+                if(!remove&&!edit.generated){
+                    const anchor=node=>(node?.nodeType===1?node:node?.parentElement)?.closest('a');
+                    const a=anchor(selection.anchorNode),b=anchor(selection.focusNode);
+                    if(a&&a===b){
+                        edit.range.selectNodeContents(a);
+                        if(edit.title!=null&&a.getAttribute('title')!==edit.title){
+                            a.setAttribute('title',edit.title);
+                            this.editor.dispatchEvent(new Event('input',{bubbles:true}));
+                        }
+                    }
+                }
+            }
+        }else{
+            const label=edit.generated?(remove?'':url.replace(/[\[\]]/g,'\\$&')):edit.label;
+            const visible=remove&&edit.automatic?label.replace(/^(https?):/i,'$1\\:'):label;
+            const destination=url.replace(/[()<>]/g,'\\$&');
+            const title=edit.title==null?'':' "'+edit.title.replace(/[\\"]/g,'\\$&')+'"';
+            const text=remove?visible:'['+label+']('+destination+title+')';
+            const first=edit.start+(remove?0:1),last=first+(remove?visible.length:label.length);
+            this.replaceSourceLines(edit.start,edit.end,text,first,last);
+            edit.end=edit.start+text.length;edit.labelStart=first;edit.labelEnd=last;
+        }
+        if(this.value!==before)edit.steps++;
+        edit.url=remove?null:url;
+        this.linkButton.setAttribute('aria-pressed',String(!remove));
+        this.linkURL.focus();this.linkURL.setSelectionRange(from,to);
+        edit.updating=false;
+    }
+
+    afterLink() {
+        const selection=window.getSelection();
+        if(!selection?.isCollapsed||!selection.anchorNode)return;
+        const node=selection.anchorNode;
+        const anchor=(node.nodeType===1?node:node.parentElement)?.closest('a');
+        if(anchor&&this.editor.contains(anchor)){
+            const range=document.createRange();range.setStartAfter(anchor);range.collapse(true);
+            selection.removeAllRanges();selection.addRange(range);
         }
     }
 
@@ -1122,9 +1345,10 @@ export class PackdownEditor extends HTMLElement {
     syncSourceFormats() {
         if (this.mode !== 'markdown') return;
         this.syncSourceList();
+        this.updateLink();
         for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
             const command = button.dataset.markdownAction;
-            if(command==='indent'||command==='outdent')continue;
+            if(command==='indent'||command==='outdent'||command==='link')continue;
             const active = this.sourceFormatEdit(command).active;
             button.setAttribute('aria-pressed',String(active));
             if (command === 'strikeThrough') {
@@ -1155,6 +1379,7 @@ export class PackdownEditor extends HTMLElement {
         if (!this.active) { this.pendingMode = mode; return; }
         if (mode === this.mode) return;
         this.clearStrikeRetention();
+        if(this.linkPanel&&!this.linkPanel.hidden)this.closeLinkPanel(false);
         this.modeSwitch.value = mode;
         if (mode === 'markdown') {
             const selection = window.getSelection();

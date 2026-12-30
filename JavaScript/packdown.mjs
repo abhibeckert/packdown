@@ -6,17 +6,111 @@ const graphemes = text => /[^\x00-\x7f]/.test(text)
 const whitespace = char => /^\p{White_Space}/u.test(char);
 const escapes = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 
+function safeURL(value) {
+    if (/[\\\x00-\x20\x7f-\x9f\p{White_Space}]/u.test(value)) return false;
+    const scheme=/^([^:/?#]*):/.exec(value);
+    if(!scheme)return true;
+    const rest=value.slice(scheme[0].length);
+    return /^(https?)$/i.test(scheme[1]) ? /^\/\/[^/?#]/.test(rest) :
+        /^(mailto|tel)$/i.test(scheme[1]) && !!rest;
+}
+const escapeHTML = text => text.replace(/[&<>"']/g,c=>escapes[c]);
+const boundary = before => before==null||whitespace(before)||"([{'\"*_~".includes(before);
+const httpPrefix = (chars,p) => /^https?:\/\//i.test(chars.slice(p,p+8).join(''));
+function inlineLink(chars,start) {
+    let p=start+1, depth=1, url='', title=null;
+    const end=Math.min(chars.length,start+4097), labelStart=p;
+    const valid=()=>p<end&&chars[p]!=='\n';
+    const padding=()=>{while(valid()&&[' ','\t'].includes(chars[p]))p++;};
+    while(valid()){
+        const c=chars[p];
+        if(c==='\\'){p+=2;continue;}
+        if(c==='['&&++depth>8)return null;
+        if(c===']'&&!--depth)break;
+        p++;
+    }
+    if(!valid()||chars[p]!==']')return null;
+    const labelEnd=p++;
+    if(!valid()||chars[p++]!=='(')return null;
+    padding();const angled=chars[p]==='<';if(angled)p++;
+    depth=0;
+    while(valid()){
+        const c=chars[p];
+        if(angled&&c==='>')break;
+        if(!angled&&!depth&&[')',' ','\t'].includes(c))break;
+        if(c==='\\'){
+            if(!valid()||++p>=end||!['(',')','<','>','[',']','\\',"'","\""].includes(chars[p]))return null;
+            url+=chars[p++];continue;
+        }
+        if(!angled&&c==='('&&++depth>32)return null;
+        if(!angled&&c===')')depth--;
+        if(whitespace(c)||c==='<'||c==='>')return null;
+        url+=c;p++;
+    }
+    if(!valid()||depth)return null;
+    if(angled&&chars[p++]!=='>')return null;
+    const before=p;padding();
+    if(p!==before&&valid()&&['"',"'",'('].includes(chars[p])){
+        const close=chars[p]==='('?')':chars[p];p++;title='';
+        while(valid()&&chars[p]!==close){
+            if(chars[p]==='\\'&&++p>=end)return null;
+            title+=chars[p++];
+        }
+        if(!valid()||chars[p++]!==close)return null;
+        padding();
+    }
+    if(!valid()||chars[p]!==')'||!safeURL(url))return null;
+    return {labelStart,labelEnd,finish:p+1,url,title};
+}
+function automaticLink(chars,start,before,counts){
+    const angled=chars[start]==='<',begin=angled?start+1:start;
+    if(!(angled||boundary(before))||!httpPrefix(chars,begin))return null;
+    let p=begin,paren=0,bracket=0;
+    while(p<chars.length&&p-begin<4096){
+        const c=chars[p];
+        if(whitespace(c)||['<','>','"'].includes(c))break;
+        if(!angled){
+            if(c==='(')paren++;
+            if(c===')'&&paren--===0)break;
+            if(c==='[')bracket++;
+            if(c===']'&&bracket--===0)break;
+        }
+        p++;
+    }
+    if(p-begin===4096&&p<chars.length&&!whitespace(chars[p])&&chars[p]!=='>')return null;
+    if(angled&&chars[p]!=='>')return null;
+    if(!angled)while(p>begin&&(".,;:!?".includes(chars[p-1])||counts[chars[p-1]]>0))p--;
+    const url=chars.slice(begin,p).join('');
+    return safeURL(url)?{url,finish:p+(angled?1:0)}:null;
+}
+
 function renderBlock(source, level = 0) {
     const tag = level ? "h" + level : "p";
     const chars = graphemes(source);
     const n = chars.length;
     let html = '<' + tag + '>', buffer = '', i = 0;
     const events = new Map(), pending = [], counts = {};
+    let link=null;
     const tags = ['em', 'strong', 'del'];
     const active = [0, 0, 0], nesting = [];
     const letter = c => c != null && /^\p{L}/u.test(c);
     for (let p = 0; p < n;) {
         const char = chars[p];
+        if(link&&p===link.labelEnd){
+            while(pending.length>link.floor)counts[pending.pop().char]--;
+            events.set(p,['end',link.finish-p]);p=link.finish;link=null;continue;
+        }
+        if(!link&&char==='['){
+            const m=inlineLink(chars,p);
+            if(m){
+                if(chars[p-1]==='!'){p=m.finish;continue;}
+                events.set(p,['link',m.url,m.title,m.labelStart-p]);link={...m,floor:pending.length};p=m.labelStart;continue;
+            }
+        }
+        if(!link&&['<','h','H'].includes(char)){
+            const m=automaticLink(chars,p,chars[p-1],counts);
+            if(m){events.set(p,['auto',m.url,m.finish-p]);p=m.finish;continue;}
+        }
         if (char === '\\') { p += 2; continue; }
         if (!'*_~'.includes(char) || chars[p - 1] === char) { p++; continue; }
         let end = p + 1;
@@ -29,6 +123,7 @@ function renderBlock(source, level = 0) {
         if (before != null && !whitespace(before)) {
             while (used < length && counts[char]) {
                 const candidate = pending.findLastIndex(item => item.char === char);
+                if(candidate<(link?.floor??0))break;
                 const prior = pending[candidate];
                 if (after != null && !whitespace(after) && char !== '~' && prior.end - prior.start + length - used === 3) break;
                 while (pending.length - 1 > candidate) counts[pending.pop().char]--;
@@ -65,14 +160,20 @@ function renderBlock(source, level = 0) {
             if (next === '\n') {
                 buffer += '<br>'; flush(); i += 2; continue;
             }
-            if ('*_~\\#-=+.)[]>'.includes(next)) {
+            if ('*_~\\#-=+.()[]><:!'.includes(next)) {
                 buffer += escapes[next] ?? next; i += 2; continue;
             }
         }
         if (events.has(i)) {
             flush();
-            const [style, delta, length] = events.get(i);
-            active[style] += delta; i += length; continue;
+            const [style, delta, length, extra] = events.get(i);
+            if(typeof style==='string'){
+                while(nesting.length)html+='</'+tags[nesting.pop()]+'>';
+                if(style==='end'){html+='</a>';i+=delta;}
+                else if(style==='link'){html+='<a href="'+escapeHTML(delta)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;}
+                else {html+='<a href="'+escapeHTML(delta)+'">';buffer+=escapeHTML(delta);flush();while(nesting.length)html+='</'+tags[nesting.pop()]+'>';html+='</a>';i+=length;}
+            }else{active[style]+=delta;i+=length;}
+            continue;
         }
         if (char === '\n') {
             const hard = buffer.endsWith('  ');
