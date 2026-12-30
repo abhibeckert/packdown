@@ -38,5 +38,7 @@ support editing and round trips where appropriate.
 ## Platform and tooling
 
 - [ ] Verify the portable build scripts on Linux.
-- [ ] Create a simple document-based SwiftUI Mac app in `PackdownMac/`. Open ordinary Markdown documents and render them with PackdownCore in a WKWebView. Keep the Xcode project outside the portable SwiftPM build graph; native editing can come later. Provide a macOS build script.
+- [x] Create the Mac Xcode project and layered app icon.
+- [ ] Revisit the app icon when Icon Composer supports size-specific artwork: at 40 pt and below, enlarge the P and arrow and omit the rectangle; at 20 pt and below, show only the P. Keep the existing design at larger sizes.
+- [x] Create a simple document-based AppKit Mac app in `PackdownMac/`. Open ordinary Markdown documents and render them with PackdownCore in a WKWebView. Keep the Xcode project outside the portable SwiftPM build graph; native editing can come later. Provide a macOS build script.
 - [ ] Develop PackdownUI, a native SwiftUI editor using PackdownCore.

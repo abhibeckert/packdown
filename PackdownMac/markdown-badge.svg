@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 208 208">
+  <!-- Dustin Curtis's public-domain Markdown Mark (208 × 128). -->
+  <defs>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="104" y1="0" x2="104" y2="128">
+      <stop stop-color="#6887a6"/>
+      <stop offset=".48" stop-color="#4c7094"/>
+      <stop offset="1" stop-color="#345474"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 40)" fill="url(#mark)">
+    <rect x="5" y="5" width="198" height="118" rx="10" fill="none" stroke="url(#mark)" stroke-width="10"/>
+    <path transform="translate(30 30)" d="M0 68V0H20L40 25 60 0H80V68H60V29L40 54 20 29V68Z M125 68 95 35H115V0H135V35H155Z"/>
+  </g>
+</svg>
