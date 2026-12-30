@@ -162,3 +162,34 @@ Peak process RSS: 8,732,672 bytes (8.33 MiB), including the benchmark harness.
 
 Run `Tools/benchmark.sh` separately from correctness tests. Compare like
 measurements and record the platform, compiler, fixture and build configuration.
+
+## 30 December 2026 — PackdownJS baseline and simplification
+
+Node v23.7.0 on Darwin arm64, using the minified deployable module. Build with
+`Tools/build-js.sh`, then run `node Benchmarks/javascript.mjs` separately from
+builds and tests. `PACKDOWN_JS_BUNDLE` selects a candidate module for comparison.
+The first three fixtures match the Swift benchmark; the fourth includes
+references, footnotes, tables, lists and code. RSS includes the Node runtime.
+
+Baseline (89% CPU idle, no concurrent builds):
+
+| Input bytes | Iterations | Median / p95 |
+| ---: | ---: | ---: |
+| 926 | 200 | 0.115 / 0.316 ms |
+| 11,598 | 100 | 1.264 / 1.557 ms |
+| 115,998 | 40 | 12.907 / 13.862 ms |
+| 32,248 mixed | 60 | 5.438 / 6.087 ms |
+
+Paired measurement (87% CPU idle, no concurrent builds):
+
+| Input bytes | Before median / p95 | Simplified median / p95 |
+| ---: | ---: | ---: |
+| 926 | 0.120 / 0.346 ms | 0.107 / 0.238 ms |
+| 11,598 | 1.149 / 1.459 ms | 1.146 / 1.471 ms |
+| 115,998 | 12.395 / 13.069 ms | 12.865 / 14.115 ms |
+| 32,248 mixed | 5.419 / 5.821 ms | 5.549 / 6.355 ms |
+
+Minified bundle: 15,933 → 14,884 bytes; gzip: 6,609 → 6,491 bytes. Kept the
+shared link scanner, one container-prefix scan per line and simpler inline
+value events. More aggressive minification and compression produced only
+modest additional savings; no extra tooling or obscure tokenization retained.

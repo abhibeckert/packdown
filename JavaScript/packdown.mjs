@@ -16,23 +16,19 @@ function safeURL(value) {
 }
 const safeImage = url => !!url&&safeURL(url)&&!/^(mailto|tel):/i.test(url);
 const escapeHTML = text => text.replace(/[&<>"']/g,c=>escapes[c]);
+const titleAttribute=title=>title==null?'':' title="'+escapeHTML(title)+'"';
+const anchorTag=(url,title)=>'<a href="'+escapeHTML(url)+'"'+titleAttribute(title)+'>';
+const imageTag=(url,alt,title)=>'<img src="'+escapeHTML(url)+'" alt="'+escapeHTML(alt)+'"'+titleAttribute(title)+'>';
+function resolveReference(notes,id){
+    if(notes)notes.hasLinkReferences=true;
+    return notes?.resolving?notes.linkDefinitions?.get(refKey(id)):null;
+}
 const boundary = before => before==null||whitespace(before)||"([{'\"*_~".includes(before);
 const httpPrefix = (chars,p) => /^https?:\/\//i.test(chars.slice(p,p+8).join(''));
-function inlineLink(chars,start,limit=chars.length) {
-    let p=start+1, depth=1, url='', title=null;
-    const end=Math.min(limit,start+4097), labelStart=p;
+function destination(chars,p,end=chars.length){
+    let depth=0,url='',title=null;
     const valid=()=>p<end&&chars[p]!=='\n';
     const padding=()=>{while(valid()&&[' ','\t'].includes(chars[p]))p++;};
-    while(valid()){
-        const c=chars[p];
-        if(c==='\\'){p+=2;continue;}
-        if(c==='['&&++depth>8)return null;
-        if(c===']'&&!--depth)break;
-        p++;
-    }
-    if(!valid()||chars[p]!==']')return null;
-    const labelEnd=p++;
-    if(!valid()||chars[p++]!=='(')return null;
     padding();const angled=chars[p]==='<';if(angled)p++;
     depth=0;
     while(valid()){
@@ -61,7 +57,7 @@ function inlineLink(chars,start,limit=chars.length) {
         padding();
     }
     if(!valid()||chars[p]!==')'||!safeURL(url))return null;
-    return {labelStart,labelEnd,finish:p+1,url,title};
+    return {finish:p+1,url,title};
 }
 function automaticLink(chars,start,before,counts){
     const angled=chars[start]==='<',begin=angled?start+1:start;
@@ -86,10 +82,10 @@ function automaticLink(chars,start,before,counts){
 }
 
 const refKey=id=>graphemes(id).reduce((out,c)=>whitespace(c)?out.endsWith(' ')?out:out+' ':out+c,'').trim().toLowerCase();
-function bracket(chars,start,limit=chars.length){
+function bracket(chars,start,limit=chars.length,budget=999,inline=false){
     if(chars[start]!=='[')return null;
-    let p=start+1,depth=1,nested=false,budget=999;
-    while(p<limit&&budget>0&&!/^[\r\n\v\f\u0085\u2028\u2029]+$/.test(chars[p])){
+    let p=start+1,depth=1,nested=false;
+    while(p<limit&&budget>0&&!(inline?chars[p]==='\n':/^[\r\n\v\f\u0085\u2028\u2029]+$/.test(chars[p]))){
         const c=chars[p];
         if(c==='\\'&&p+1<limit&&chars[p+1]!=='\n'){p+=2;budget-=2;continue;}
         if(c==='['){nested=true;if(++depth>8)return null;}
@@ -98,9 +94,17 @@ function bracket(chars,start,limit=chars.length){
     }
     return null;
 }
-function referenceLink(chars,start,limit=chars.length){
-    const first=bracket(chars,start,limit);if(!first||chars[first.finish]==='(')return null;
-    const raw=chars.slice(first.start,first.end).join('');let id=raw,suffix='',finish=first.finish;
+function linkAt(chars,start,limit=chars.length){
+    const end=Math.min(limit,start+4097),first=bracket(chars,start,end,4096,true);
+    if(!first)return null;
+    if(chars[first.finish]==='('){
+        const link=destination(chars,first.finish+1,end);
+        return link&&{...link,labelStart:first.start,labelEnd:first.end};
+    }
+    if(first.end-first.start>=999)return null;
+    const raw=chars.slice(first.start,first.end).join('');
+    if(/[\v\f\u0085\u2028\u2029]/.test(raw))return null;
+    let id=raw,suffix='',finish=first.finish;
     const second=bracket(chars,finish,limit);
     if(second&&!second.nested){
         suffix=chars.slice(finish,second.finish).join('');finish=second.finish;
@@ -116,8 +120,8 @@ function referenceDefinition(line){
     if(!label||label.nested||chars[label.finish]!==':')return null;
     const id=chars.slice(label.start,label.end).join(''),value=chars.slice(label.finish+1).join('');
     if(!refKey(id)||id.startsWith('^')||!value.trim()||chars.length-label.finish-1>=4096)return null;
-    const wrapped=graphemes('[x]('+value+')'),link=inlineLink(wrapped,0);
-    return link&&link.finish===wrapped.length?{id,link}:null;
+    chars.push(')');const link=destination(chars,label.finish+1);
+    return link&&link.finish===chars.length?{id,link}:null;
 }
 
 function footnoteReference(chars,start,limit=chars.length){
@@ -232,7 +236,10 @@ function renderBlock(source, level = 0, plain = false, notes) {
     const n = chars.length;
     let html = plain?'':'<' + tag + '>', buffer = '', i = 0;
     const events = new Map(), pending = [], counts = {};
-    let link=null,resolvedReference=false,referenceSuffix='';
+    let link=null;
+    // Value events carry escaped HTML; numeric events change inline formats.
+    // Link boundaries reset styles; automatic links wrap their visible text.
+    const put=(start,end,value,mode=0)=>events.set(start,[end-start,value,mode]);
     const tags = ['em', 'strong', 'del'];
     const active = [0, 0, 0], nesting = [];
     const letter = c => c != null && /^\p{L}/u.test(c);
@@ -240,44 +247,41 @@ function renderBlock(source, level = 0, plain = false, notes) {
         const char = chars[p];
         if(link&&p===link.labelEnd){
             while(pending.length>link.floor)counts[pending.pop().char]--;
-            events.set(p,[link.reference?'referenceEnd':'end',link.finish-p]);p=link.finish;link=null;continue;
+            put(p,link.finish,link.close,link.mode);p=link.finish;link=null;continue;
         }
         if(char==='\x60'){
             const m=inlineCode(chars,p,link?.labelEnd??n);
-            if(m){events.set(p,['code',m.text,m.finish-p]);p=m.finish;continue;}
+            if(m){put(p,m.finish,plain?m.text:'<code>'+escapeHTML(m.text)+'</code>');p=m.finish;continue;}
             p++;while(chars[p]==='\x60')p++;continue;
         }
         if(char==='!'&&chars[p+1]==='['){
-            const m=inlineLink(chars,p+1,link?.labelEnd??n);
+            const m=linkAt(chars,p+1,link?.labelEnd??n);
             if(m){
-                if(safeImage(m.url)){
-                    const alt=renderBlock(chars.slice(m.labelStart,m.labelEnd).join(''),0,true);
-                    events.set(p,['image',m.url,m.title,m.finish-p,alt]);
+                if(m.url!=null){
+                    if(safeImage(m.url)){
+                        const alt=renderBlock(chars.slice(m.labelStart,m.labelEnd).join(''),0,true);
+                        put(p,m.finish,plain?alt:imageTag(m.url,alt,m.title));
+                    }
+                }else{
+                    const alt=renderBlock(m.raw,0,true),def=resolveReference(notes,m.id);
+                    put(p,m.finish,plain?alt:def&&safeImage(def.url)?imageTag(def.url,alt,def.title):escapeHTML('!['+m.raw+']'+m.suffix));
                 }
                 p=m.finish;continue;
             }
         }
-        if(char==='!'&&chars[p+1]==='['){
-            const m=referenceLink(chars,p+1,link?.labelEnd??n);
-            if(m){const alt=renderBlock(m.raw,0,true);events.set(p,['referenceImage',m.id,m.suffix,m.finish-p,m.raw,alt]);p=m.finish;continue;}
-        }
         if(!link&&char==='['){
-            const m=inlineLink(chars,p);
+            const m=linkAt(chars,p);
             if(m){
-                events.set(p,['link',m.url,m.title,m.labelStart-p]);link={...m,floor:pending.length};p=m.labelStart;continue;
+                const def=m.url!=null?m:resolveReference(notes,m.id);
+                put(p,m.labelStart,plain?'':def?anchorTag(def.url,def.title):'[',!!def);
+                link={...m,close:plain?'':def?'</a>':escapeHTML(']'+m.suffix),mode:!!def,floor:pending.length};p=m.labelStart;continue;
             }
-        }
-        if(!link&&char==='['){
-            const ref=footnoteReference(chars,p);
-            if(ref){events.set(p,['footnote',ref.label,ref.finish-p]);p=ref.finish;continue;}
-        }
-        if(!link&&char==='['){
-            const m=referenceLink(chars,p);
-            if(m){events.set(p,['reference',m.id,m.suffix,m.labelStart-p]);link={...m,reference:true,floor:pending.length};p=m.labelStart;continue;}
+            const footnote=footnoteReference(chars,p);
+            if(footnote){put(p,footnote.finish,renderFootnoteReference(footnote.label,notes,plain));p=footnote.finish;continue;}
         }
         if(!link&&['<','h','H'].includes(char)){
             const m=automaticLink(chars,p,chars[p-1],counts);
-            if(m){events.set(p,['auto',m.url,m.finish-p]);p=m.finish;continue;}
+            if(m){put(p,m.finish,m.url,2);p=m.finish;continue;}
         }
         if (char === '\\') { p += 2; continue; }
         if (!'*_~'.includes(char) || chars[p - 1] === char) { p++; continue; }
@@ -299,8 +303,8 @@ function renderBlock(source, level = 0, plain = false, notes) {
                 counts[char]--;
                 const amount = char === '~' ? 2 : Math.min(2, opening.end - opening.start, length - used);
                 const style = char === '~' ? 2 : amount - 1;
-                events.set(opening.end - amount, [style, 1, amount]);
-                events.set(p + used, [style, -1, amount]);
+                put(opening.end-amount,opening.end,style,1);
+                put(p+used,p+used+amount,style,-1);
                 opening.end -= amount;
                 used += amount;
                 if (opening.end > opening.start) { pending.push(opening); counts[char]++; }
@@ -312,6 +316,7 @@ function renderBlock(source, level = 0, plain = false, notes) {
         }
         p = end;
     }
+    const closeStyles=()=>{while(nesting.length)html+='</'+tags[nesting.pop()]+'>';};
     const syncStyles = () => {
         if(plain)return;
         const missing = nesting.findIndex(style => !active[style]);
@@ -334,31 +339,14 @@ function renderBlock(source, level = 0, plain = false, notes) {
         }
         if (events.has(i)) {
             flush();
-            const [style, delta, length, extra, alt, imageAlt] = events.get(i);
-            if(style==='reference'){
-                if(notes)notes.hasLinkReferences=true;
-                const def=notes?.resolving?notes.linkDefinitions?.get(refKey(delta)):null;
-                resolvedReference=!!def;referenceSuffix=length;
-                if(!plain){
-                    if(def){while(nesting.length)html+='</'+tags[nesting.pop()]+'>';html+='<a href="'+escapeHTML(def.url)+'"'+(def.title!=null?' title="'+escapeHTML(def.title)+'"':'')+'>';}
-                    else {syncStyles();html+='[';}
-                }
-                i+=extra;
-            }else if(style==='referenceEnd'){
-                if(!plain){if(resolvedReference){while(nesting.length)html+='</'+tags[nesting.pop()]+'>';html+='</a>';}else{syncStyles();html+=escapeHTML(']'+referenceSuffix);}}
-                resolvedReference=false;referenceSuffix='';i+=delta;
-            }else if(style==='referenceImage'){
-                if(notes)notes.hasLinkReferences=true;
-                const def=notes?.resolving?notes.linkDefinitions?.get(refKey(delta)):null;
-                syncStyles();html+=plain?imageAlt:def&&safeImage(def.url)?'<img src="'+escapeHTML(def.url)+'" alt="'+escapeHTML(imageAlt)+'"'+(def.title!=null?' title="'+escapeHTML(def.title)+'"':'')+'>':escapeHTML('!['+alt+']'+length);i+=extra;
-            }else if(style==='footnote'){syncStyles();html+=renderFootnoteReference(delta,notes,plain);i+=length;}else if(style==='code'){syncStyles();html+=plain?delta:'<code>'+escapeHTML(delta)+'</code>';i+=length;}else if(style==='image'){
-                syncStyles();html+=plain?alt:'<img src="'+escapeHTML(delta)+'" alt="'+escapeHTML(alt)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;
-            }else if(typeof style==='string'){
-                while(nesting.length)html+='</'+tags[nesting.pop()]+'>';
-                if(style==='end'){if(!plain)html+='</a>';i+=delta;}
-                else if(style==='link'){if(!plain)html+='<a href="'+escapeHTML(delta)+'"'+(length!=null?' title="'+escapeHTML(length)+'"':'')+'>';i+=extra;}
-                else {if(!plain)html+='<a href="'+escapeHTML(delta)+'">';buffer+=plain?delta:escapeHTML(delta);flush();while(nesting.length)html+='</'+tags[nesting.pop()]+'>';if(!plain)html+='</a>';i+=length;}
-            }else{active[style]+=delta;i+=length;}
+            const [length,value,mode]=events.get(i);
+            if(typeof value==='number')active[value]+=mode;
+            else if(mode===true){closeStyles();html+=value;}
+            else if(mode===2){
+                closeStyles();if(!plain)html+=anchorTag(value);
+                syncStyles();html+=plain?value:escapeHTML(value);closeStyles();if(!plain)html+='</a>';
+            }else if(value){syncStyles();html+=value;}
+            i+=length;
             continue;
         }
         if (char === '\n') {
@@ -371,7 +359,7 @@ function renderBlock(source, level = 0, plain = false, notes) {
         i++;
     }
     flush();
-    while (nesting.length) html += '</' + tags[nesting.pop()] + '>';
+    closeStyles();
     return plain?html:html + '</' + tag + '>';
 }
 
@@ -487,7 +475,6 @@ function renderDocument(source,notes) {
         }
         append(html+'</'+tag+'>');
     };
-    const beginList = (m,base) => lists.push({...m,base,loose:false,items:[],item:[]});
     const match = raw => {
         let line=raw,column=0,matched=0;
         for(const frame of lists){
@@ -507,37 +494,14 @@ function renderDocument(source,notes) {
         const i=lists.findIndex((frame,i)=>i>=matched&&frame.quote);
         if(i>=0)while(lists.length>i)closeContainer();
     };
-    const startBlock = raw => {
-        let [line,column,matched]=match(raw),openedItem=false;
-        if(!nonblank(line)){closeMissingQuote(matched);blank=true;return [line,true];}
-        if(matched<lists.length){
-            const f=lists[matched],m=markerAt(line,column);
-            if(!f.quote&&m&&!rule(line)&&m.indent<f.contentIndent&&m.indent>=f.base&&m.indent<=f.base+3&&m.marker===f.marker&&m.ordered===f.ordered){
-                while(lists.length>matched+1)closeContainer();
-                if(blank)f.loose=true;
-                endItem();f.contentIndent=m.contentIndent;
-                line=m.content;column=m.contentIndent;openedItem=true;blank=false;
-            }else while(lists.length>matched)closeContainer();
-        }
-        if(blank&&top()&&!top().quote)top().loose=true;
-        blank=false;
-        for(;;){
-            if(!nonblank(line))return [line,true];
-            const task=openedItem&&/^\[([ xX\t])\](?:[ \t]+|$)/.exec(line);
-            if(task){top().checked=/[xX]/.test(task[1]);line=line.slice(task[0].length);taskParagraph=true;return [line,!nonblank(line)];}
-            const q=quote(line);
-            if(q){lists.push({quote:true,item:[]});line=line.slice(q[0].length);column=0;openedItem=false;continue;}
-            const m=markerAt(line,column);
-            if(m&&!rule(line)&&m.indent<=column+3){beginList(m,column);line=m.content;column=m.contentIndent;openedItem=true;continue;}
-            return [line,false];
-        }
-    };
     const physical=source.split(/\r\n|\r|\n/);
     if(physical.at(-1)==='')physical.pop();
-    for (let index=0;index<physical.length;index++) {
+    lineLoop: for (let index=0;index<physical.length;index++) {
         const raw=physical[index];
+        // Match the current containers once; paragraphs, code and new blocks
+        // all share this result rather than repeating the prefix scan.
+        let [line,column,matched]=match(raw);
         if(code){
-            const [line,,matched]=match(raw);
             if(matched<lists.length&&(nonblank(line)||lists.slice(matched).some(f=>f.quote))){
                 append(renderCode(code));code=null;
             }else{
@@ -548,17 +512,43 @@ function renderDocument(source,notes) {
         }
         if (!nonblank(raw)) {flush();closeMissingQuote(0);blank=!!top();continue;}
         if(lines.length){
-            const [adjusted,column,matched]=match(raw);
-            const underline=matched===lists.length?setext(adjusted):null;
+            const underline=matched===lists.length?setext(line):null;
             if(underline&&!taskParagraph){flush(underline[1][0]==='='?1:2);continue;}
-            const m=markerAt(adjusted,column);
+            const m=markerAt(line,column);
             const interrupts=m&&m.indent<=column+3&&(lists.some(f=>!f.quote)||(!m.empty&&(!m.ordered||m.start===1)));
-            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!fenceOpening(adjusted)&&!tableRow(adjusted)&&!(lists.length===0&&footnoteOpening(adjusted))&&!interrupts){lines.push(adjusted);continue;}
+            if(nonblank(line)&&!underline&&!atx(line)&&!quote(line)&&!rule(line)&&!fenceOpening(line)&&!tableRow(line)&&!(lists.length===0&&footnoteOpening(line))&&!interrupts){lines.push(line);continue;}
             flush();
         }
         taskParagraph=false;
-        const [line,empty]=startBlock(raw);
-        if(empty)continue;
+        let openedItem=false;
+        if(!nonblank(line)){closeMissingQuote(matched);blank=true;continue;}
+        if(matched<lists.length){
+            const f=lists[matched],m=markerAt(line,column);
+            if(!f.quote&&m&&!rule(line)&&m.indent<f.contentIndent&&m.indent>=f.base&&m.indent<=f.base+3&&m.marker===f.marker){
+                while(lists.length>matched+1)closeContainer();
+                if(blank)f.loose=true;
+                endItem();f.contentIndent=m.contentIndent;
+                line=m.content;column=m.contentIndent;openedItem=true;blank=false;
+            }else while(lists.length>matched)closeContainer();
+        }
+        if(blank&&top()&&!top().quote)top().loose=true;
+        blank=false;
+        for(;;){
+            if(!nonblank(line))continue lineLoop;
+            const task=openedItem&&/^\[([ xX\t])\](?:[ \t]+|$)/.exec(line);
+            if(task){
+                top().checked=/[xX]/.test(task[1]);line=line.slice(task[0].length);taskParagraph=true;
+                if(!nonblank(line))continue lineLoop;
+                break;
+            }
+            const q=quote(line);
+            if(q){lists.push({quote:true,item:[]});line=line.slice(q[0].length);column=0;openedItem=false;continue;}
+            const m=markerAt(line,column);
+            if(m&&!rule(line)&&m.indent<=column+3){
+                lists.push({...m,base:column,loose:false,items:[],item:[]});line=m.content;column=m.contentIndent;openedItem=true;continue;
+            }
+            break;
+        }
         const definition=lists.length===0&&footnoteOpening(line);
         if(definition){
             let body=definition.body,blanks=0;

@@ -1849,5 +1849,10 @@
     "html" : "<p><a href=\"/path\"></a></p>",
     "markdown" : "[][id]\n\n[id]: /path",
     "name" : "Explicit reference with an empty label"
+  },
+  {
+    "html" : "<p>[a<br>b](/url)</p>",
+    "markdown" : "[a\\\nb](/url)",
+    "name" : "Escaped physical newline cannot extend an inline-link label"
   }
 ]

@@ -28,7 +28,7 @@ Early prototype: paragraphs, line breaks, headings, bold, italic, strikethrough,
 
 Run `Tools/test-parity.sh` to test Swift and JavaScript against the same rendering fixtures. With the Swift WASM SDK, Node.js and
 Binaryen installed, run `Tools/build-demo.sh` and open the generated `demo.html` directly in your browser. The demo uses experimental Embedded Swift; use `--standard` for a regular WASM build.
-Run `Tools/test-browser.mjs` with Chrome installed for browser tests.
+Run `Tools/test-browser.mjs` with Chrome installed for browser tests. Run `node Benchmarks/javascript.mjs` after building PackdownJS to measure renderer performance.
 On macOS, `Tools/build-mac.sh` builds the Packdown app. See [TODO.md](TODO.md) for upcoming work.
 
 Packdown is licensed under [Zero-Clause BSD (0BSD)](LICENSE). Logo adapted from the public-domain [Markdown Mark](https://github.com/dcurtis/markdown-mark).

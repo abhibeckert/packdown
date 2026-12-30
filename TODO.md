@@ -42,7 +42,7 @@ support editing and round trips where appropriate.
 
 ## Platform and tooling
 
-- [ ] Audit PackdownJS minified and gzipped size without sacrificing renderer parity or adding dependencies.
+- [x] Audit PackdownJS size and simplify the renderer; retain the existing minifier and runtime independence.
 - [ ] Verify the portable build scripts on Linux.
 - [x] Create the Mac Xcode project and layered app icon.
 - [ ] Revisit the app icon when Icon Composer supports size-specific artwork: at 40 pt and below, enlarge the P and arrow and omit the rectangle; at 20 pt and below, show only the P. Keep the existing design at larger sizes.
