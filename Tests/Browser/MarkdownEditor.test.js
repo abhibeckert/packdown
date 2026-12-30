@@ -276,7 +276,8 @@ export function registerTests(test) {
             doc.documentElement.style.colorScheme=scheme;
             equal(css(field).backgroundColor,css(native).backgroundColor);
             equal(css(field).color,css(native).color);
-            equal(css(toolbar).backgroundColor,css(nativeButton).backgroundColor);
+            equal(css(toolbar).backgroundColor,css(field).borderTopColor);
+            equal(css(toolbar).borderTopRightRadius,'1px');
             equal(css(toolbar).color,css(nativeButton).color);
             equal(css(field).borderTopWidth,'1px');
             const border=css(field).borderTopColor;
@@ -314,6 +315,29 @@ export function registerTests(test) {
         equal(field.value,'**Text**');
     });
 
+    test('toolbar is flush except where the visible focus ring needs clearance', async context => {
+        const f=prototype('Focus clearance');
+        context.mount(f.field); await f.mount();
+        const toolbar=f.root.querySelector('[data-markdown-toolbar]');
+        const trigger=toolbar.querySelector('[data-markdown-action=menu]');
+        const menu=f.root.querySelector('[data-markdown-menu]');
+        trigger.click();
+        await Promise.allSettled(toolbar.getAnimations({subtree:true}).map(animation=>animation.finished));
+        equal(menu.hidden,false);
+        const geometry=()=>JSON.stringify([toolbar.getBoundingClientRect().toJSON(),trigger.getBoundingClientRect().toJSON()]);
+        f.field.editor.blur();
+        const before=geometry();
+        equal(getComputedStyle(toolbar).clipPath,'none');
+        equal(getComputedStyle(toolbar).borderTopRightRadius,'1px');
+        f.field.editor.focus();
+        equal(getComputedStyle(toolbar).clipPath.startsWith('inset(1px 1px 0px'),true);
+        equal(geometry(),before);
+        equal(f.field.scrollWidth,f.field.clientWidth);
+        f.field.editor.blur();
+        equal(getComputedStyle(toolbar).clipPath,'none');
+        equal(geometry(),before);
+    });
+
     test('editing uses an accent border and outside shadow without changing field geometry', async context => {
         const f=prototype('Focus');
         f.field.style.colorScheme='dark';
@@ -337,6 +361,7 @@ export function registerTests(test) {
             equal(getComputedStyle(toolbar).color,'rgb(240, 232, 223)');
             equal(getComputedStyle(field).borderTopColor,toolbarColor);
             equal(getComputedStyle(field).borderTopLeftRadius,'4px');
+            equal(getComputedStyle(toolbar).borderTopRightRadius,'3px');
             equal(getComputedStyle(f.root.querySelector('[data-markdown-mode-highlight]')).color,toolbarColor);
             const size=[field.getBoundingClientRect().width,field.getBoundingClientRect().height];
             const assertRing=()=>{
@@ -496,6 +521,8 @@ export function registerTests(test) {
                 const icon=active.querySelector('svg');
                 equal(getComputedStyle(toolbar).position,'absolute');
                 equal(getComputedStyle(toolbar).backgroundColor,toolbarColor);
+                equal(getComputedStyle(toolbar).clipPath.startsWith('inset(1px 1px 0px'),f.field.matches(':focus-within'));
+                equal(f.field.scrollWidth,f.field.clientWidth);
                 near(rect(toolbar).right,rect(f.field).right-1);
                 near(rect(toolbar).top,rect(f.field).top+1);
                 near(rect(f.field.editor.hidden?f.field.sourceEditor:f.field.editor).top,rect(toolbar).top);

@@ -99,7 +99,8 @@ export class PackdownEditor extends HTMLElement {
                 display:block; position:relative; box-sizing:border-box;
                 width:560px; max-width:100%; min-width:min(12rem,100%); min-height:9em;
                 --markdown-mark-unit:.01025390625rem;
-                border:1px solid var(--markdown-frame-color,light-dark(#767676,#858585));
+                --markdown-effective-frame-color:var(--markdown-frame-color,light-dark(#767676,#858585));
+                border:1px solid var(--markdown-effective-frame-color);
                 border-radius:var(--markdown-border-radius,2px);
                 resize:both; overflow:auto;
                 color:var(--markdown-field-color,FieldText);
@@ -108,7 +109,7 @@ export class PackdownEditor extends HTMLElement {
             /* The outer editable field owns a single browser-like focus
                indicator. Hosts may supply their own focus theme. */
             packdown-editor:focus-within {
-                border-color:var(--markdown-focus-border,var(--markdown-frame-color,light-dark(#767676,#858585)));
+                border-color:var(--markdown-focus-border,var(--markdown-effective-frame-color));
                 outline:var(--markdown-focus-outline,1px auto Highlight);
                 outline-offset:var(--markdown-focus-outline-offset,0px);
                 box-shadow:var(--markdown-focus-shadow,none);
@@ -145,8 +146,15 @@ export class PackdownEditor extends HTMLElement {
                 position:absolute;top:0;right:0;z-index:2;
                 display:block;width:max-content;overflow:hidden;
                 min-width:0;max-width:100%;box-sizing:border-box;
-                background:var(--markdown-toolbar-background,ButtonFace);
-                color:var(--markdown-toolbar-color,ButtonText);border-radius:0 3px 0 5px;
+                --markdown-toolbar-surface:var(--markdown-toolbar-background,var(--markdown-effective-frame-color));
+                background:var(--markdown-toolbar-surface);
+                color:var(--markdown-toolbar-color,ButtonText);
+                border-radius:0 max(0px,calc(var(--markdown-border-radius,2px) - 1px)) 0 5px;
+            }
+            /* Native auto outlines can extend inside the frame. Leave room only
+               while focused, so the resting toolbar sits flush with the border. */
+            packdown-editor:focus-within [data-markdown-toolbar] {
+                clip-path:inset(1px 1px 0 0 round 0 max(0px,calc(var(--markdown-border-radius,2px) - 2px)) 0 5px);
             }
             packdown-editor [data-markdown-toolbar][data-slow-motion] {--markdown-slide-duration:2000ms}
             packdown-editor [data-markdown-toolbar] button[data-markdown-action] {
@@ -245,7 +253,7 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-menu][hidden] [data-markdown-mode][value=markdown] [data-mode-copy=markdown] {width:var(--markdown-collapsed-width)}
             packdown-editor [data-markdown-mode-highlight] {
                 position:absolute;inset:0;display:flex;pointer-events:none;z-index:1;
-                background:var(--markdown-toolbar-color,ButtonText);color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-background,ButtonFace));
+                background:var(--markdown-toolbar-color,ButtonText);color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface));
                 --highlight-radius:calc(15 * var(--markdown-mark-unit));
                 clip-path:inset(var(--markdown-switch-gutter) 50% var(--markdown-switch-gutter) var(--markdown-switch-gutter)
                     round var(--highlight-radius) 0 0 var(--highlight-radius));
