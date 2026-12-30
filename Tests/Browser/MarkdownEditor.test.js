@@ -66,6 +66,78 @@ export function registerTests(test) {
         insert(' updated');
         equal(f.output.value, '# Title updated\n\n## Second **heading**\n\n###### Last\n\nBody. More');
     });
+    test('Heading button defaults to H2 and selects H1–H6 through one contextual switch',async context=>{
+        const f=await fixture(context,'Title\n\nBody.');
+        const button=f.root.querySelector('[data-markdown-action=heading]');
+        const row=f.root.querySelector('[data-markdown-heading-tools]');
+        const headings=row.querySelector('packdown-switch');
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        f.editor.focus();select(f.editor.querySelector('p').firstChild,2);
+        document.dispatchEvent(new Event('selectionchange'));
+        equal(button.dataset.headingLevel,'2');equal(button.getAttribute('aria-pressed'),'false');equal(row.inert,true);
+        button.click();
+        equal(f.output.value,'## Title\n\nBody.');equal(f.editor.querySelector('h2').textContent,'Title');
+        equal(headings.value,'2');equal(row.inert,false);
+        equal(headings.querySelectorAll('button svg').length,6);
+        for(const level of [1,3,4,5,6]){
+            headings.querySelector('button[value="'+level+'"]').click();
+            equal(f.output.value,'#'.repeat(level)+' Title\n\nBody.');
+            equal(headings.value,String(level));
+            equal(button.dataset.headingLevel,String(level));
+        }
+        headings.querySelector('button[value="6"]').click();
+        equal(f.output.value,'Title\n\nBody.');equal(row.inert,true);
+        document.execCommand('undo',false,'');
+        equal(f.output.value,'###### Title\n\nBody.');
+        document.dispatchEvent(new Event('selectionchange'));
+        equal(headings.value,'6');
+        select(f.editor.querySelector('p').firstChild,1);document.dispatchEvent(new Event('selectionchange'));
+        equal(row.inert,true);equal(button.dataset.headingLevel,'2');
+    });
+    test('Heading switch edits ATX and Setext in Markdown mode and respects code and list context',async context=>{
+        const initial='Paragraph\n\nSetext title\n===\n\n- List\n\n```\n## Code\n```';
+        const f=prototype(initial);context.mount(f.field);await f.mount();f.field.mode='markdown';
+        const area=f.field.sourceEditor,button=f.field.headingButton,heads=f.field.headingSwitch;
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        const choose=(text,offset=0)=>{const start=area.value.indexOf(text)+offset;area.focus();area.setSelectionRange(start,start);area.dispatchEvent(new Event('select'));};
+        choose('Paragraph',4);button.click();
+        equal(f.field.value,'## '+initial);equal(heads.value,'2');equal(area.selectionStart,7);
+        heads.querySelector('button[value="4"]').click();
+        equal(f.field.value,'#### '+initial);equal(heads.value,'4');
+        heads.querySelector('button[value="4"]').click();
+        equal(f.field.value,initial);
+        choose('Setext title',3);equal(heads.value,'1');
+        heads.querySelector('button[value="6"]').click();
+        equal(f.field.value,'Paragraph\n\n###### Setext title\n\n- List\n\n```\n## Code\n```');
+        document.execCommand('undo',false,'');equal(f.field.value,initial);
+        choose('- List',3);equal(button.disabled,true);
+        choose('## Code',4);equal(button.disabled,true);
+    });
+    test('Heading segments slide into the same attached second row without shifting content',async context=>{
+        for(const width of ['600px','320px']){
+            const f=prototype('Before\n\n## Heading\n\n| A | B |\n| C | D |');
+            f.field.style.width=width;context.mount(f.field);await f.mount();
+            const editor=f.field.editor,toolbar=f.root.querySelector('[data-markdown-toolbar]'),row=f.field.headingTools;
+            const table=f.field.tableTools,trigger=f.root.querySelector('[data-markdown-action=menu]');
+            const settle=async()=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await Promise.allSettled(toolbar.getAnimations({subtree:true}).map(a=>a.finished));};
+            const choose=node=>{editor.focus();select(node,0);document.dispatchEvent(new Event('selectionchange'));};
+            const rect=node=>node.getBoundingClientRect();
+            choose(editor.querySelector('p').firstChild);trigger.click();await settle();
+            const initial=rect(toolbar),body=rect(editor);
+            equal(rect(row).height,0);equal(row.inert,true);
+            choose(editor.querySelector('h2').firstChild);await settle();
+            equal(row.inert,false);equal(f.field.headingSwitch.value,'2');
+            equal(Math.abs(rect(row).height-rect(trigger).height)<.2,true);
+            equal(Math.abs(rect(toolbar).height-initial.height-rect(row).height)<.2,true);
+            equal(Math.abs(rect(toolbar).width-initial.width)<.2,true);
+            equal(Math.abs(rect(editor).top-body.top)<.2,true);
+            equal([...row.querySelectorAll('button')].every(button=>rect(button).width>0&&rect(button).left>=rect(row).left-.2&&rect(button).right<=rect(row).right+.2),true);
+            trigger.click();await settle();equal(rect(row).height,0);equal(row.inert,true);
+            trigger.click();await settle();equal(row.inert,false);
+            choose(editor.querySelector('td').firstChild);await settle();
+            equal(row.inert,true);equal(rect(row).height,0);equal(table.inert,false);
+        }
+    });
     test('Headerless tables round trip and cells edit without inventing a header',async context=>{
         const source='| A | B |\n| C | D |';
         const f=await fixture(context,source);

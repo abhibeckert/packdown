@@ -8,7 +8,7 @@ One portable engine. Markdown stays Markdown, in both source and rich-text views
 
 - **PackdownCore** — stoppable syntax event stream, document model, safe rendering and serialization.
 - **PackdownWeb** — embeddable browser editor, linked into your Swift/WASM application.
-- **PackdownMac** — native, read-only Markdown viewer.
+- **PackdownMac** — native Markdown document editor using PackdownWeb, with contextual format menus.
 - **PackdownUI** (future) — native SwiftUI editor.
 - **PackdownJS** — tiny, dependency-free browser renderer with identical HTML output to PackdownCore. No WASM required.
 
@@ -29,6 +29,6 @@ Early prototype: paragraphs, line breaks, headings, bold, italic, strikethrough,
 Run `Tools/test-parity.sh` to test Swift and JavaScript against the same rendering fixtures. With the Swift WASM SDK, Node.js and
 Binaryen installed, run `Tools/build-demo.sh` and open the generated `demo.html` directly in your browser. The demo uses experimental Embedded Swift; use `--standard` for a regular WASM build.
 Run `Tools/test-browser.mjs` with Chrome installed for browser tests. Run `node Benchmarks/javascript.mjs` after building PackdownJS to measure renderer performance.
-On macOS, `Tools/build-mac.sh` builds the Packdown app. See [TODO.md](TODO.md) for upcoming work.
+On macOS, `Tools/build-mac.sh` bundles the standard Swift WASM editor and builds the signed Packdown app. The generated editor resource is required for subsequent Xcode builds. Run `Tools/test-mac.sh` to test document editing and saving in WebKit. See [TODO.md](TODO.md) for upcoming work.
 
 Packdown is licensed under [Zero-Clause BSD (0BSD)](LICENSE). Logo adapted from the public-domain [Markdown Mark](https://github.com/dcurtis/markdown-mark).
