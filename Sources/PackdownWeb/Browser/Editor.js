@@ -164,6 +164,15 @@ export class PackdownEditor extends HTMLElement {
             packdown-editor [data-markdown-editor] :is(h1,h2,h3,h4,h5,h6) {white-space:pre-wrap;}
             packdown-editor [data-markdown-editor] p {white-space:pre-wrap;margin-block:0 var(--markdown-paragraph-margin,1em)}
             packdown-editor [data-markdown-editor] :is(ul,ol) {padding-inline-start:1.6em;margin-block:0 var(--markdown-paragraph-margin,1em)}
+            packdown-editor [data-markdown-editor] blockquote {
+                margin:0 0 var(--markdown-paragraph-margin,1em);padding-inline-start:1em;
+                border-inline-start:3px solid color-mix(in srgb,currentColor 35%,transparent);
+            }
+            packdown-editor [data-markdown-editor] blockquote > :last-child {margin-block-end:0}
+            packdown-editor [data-markdown-editor] hr {
+                border:0;border-block-start:1px solid color-mix(in srgb,currentColor 45%,transparent);
+                margin-block:var(--markdown-paragraph-margin,1em);
+            }
             packdown-editor [data-markdown-editor] li {white-space:pre-wrap}
             packdown-editor [data-markdown-editor] li:has(> input[data-packdown-task], > :not(ul,ol) input[data-packdown-task]) {list-style:none}
             packdown-editor [data-markdown-editor] input[data-packdown-task] {
@@ -551,6 +560,8 @@ export class PackdownEditor extends HTMLElement {
         this.root.packdownTaskBox=item=>this.taskBox(item);
         this.root.packdownSelectedItems=()=>this.selectedItems();
         this.root.packdownCleanTasks=()=>this.cleanTasks();
+        this.root.packdownNormalizeQuotes=()=>this.normalizeQuotes();
+        this.root.packdownEmptyQuoteLine=()=>this.emptyQuoteLine();
         this.root.packdownUpdateIndent=(available,increase,decrease)=>this.updateIndent(available,increase,decrease);
         this.updateList('none');
         this.updateIndent(false,false,false);
@@ -608,7 +619,7 @@ export class PackdownEditor extends HTMLElement {
         },true);
         this.sourceEditor.addEventListener('keydown',event => {
             if (event.isComposing) return;
-            if (this.sourceListKey(event)) return;
+            if (this.sourceQuoteKey(event)||this.sourceListKey(event)) return;
             const key = event.key.toLowerCase();
             if (['b','i'].includes(key) && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -789,6 +800,16 @@ export class PackdownEditor extends HTMLElement {
         }
     }
 
+    normalizeQuotes() {
+        for(const quote of this.editor.querySelectorAll('blockquote[style]'))quote.removeAttribute('style');
+    }
+
+    emptyQuoteLine() {
+        const node=window.getSelection()?.anchorNode;
+        const block=(node?.nodeType===1?node:node?.parentElement)?.closest('p,div,blockquote');
+        return !!block && !block.textContent.trim() && !block.querySelector('blockquote,ul,ol,hr,input');
+    }
+
     taskBox(item) {
         return [...item.querySelectorAll('input[data-packdown-task]')].find(box=>box.closest('li')===item)??null;
     }
@@ -892,7 +913,8 @@ export class PackdownEditor extends HTMLElement {
         this.updateList(kinds.every(kind=>kind===kinds[0])?kinds[0]:'none');
         const {start,lines}=this.sourceLines(), marker=this.sourceListMarker(lines[0]);
         const previous=marker?this.previousSourceMarker(start,marker[1].length):null;
-        this.updateIndent(!!marker,!!marker&&previous?.[1].length===marker[1].length,!!marker);
+        const quoted=!!this.sourceQuoteMarker(lines[0]);
+        this.updateIndent(!!marker||quoted,quoted||!!marker&&previous?.[1].length===marker[1].length,!!marker||quoted);
     }
 
     replaceSourceLines(start,end,text,first,last=first) {
@@ -947,6 +969,32 @@ export class PackdownEditor extends HTMLElement {
         return null;
     }
 
+    sourceQuoteMarker(line) {
+        return /^(?: {0,3}>[ \t]?)+/.exec(line);
+    }
+
+    sourceQuoteKey(event) {
+        const {start,end,lines,selectionStart,selectionEnd}=this.sourceLines();
+        const quote=this.sourceQuoteMarker(lines[0]);
+        if(!quote||this.sourceEditor.readOnly||this.sourceEditor.disabled)return false;
+        if(event.key==='Tab'){
+            event.preventDefault();this.changeSourceIndent(event.shiftKey);return true;
+        }
+        if(event.key==='Enter'&&selectionStart===selectionEnd&&lines.length===1){
+            event.preventDefault();
+            const prefix=quote[0],body=lines[0].slice(prefix.length);
+            if(!body.trim()&&!event.shiftKey){
+                const next=prefix.replace(/^ {0,3}>[ \t]?/,'');
+                this.replaceSourceLines(start,end,next,start+next.length);
+            }else{
+                const next=(event.shiftKey?'  ':'')+'\n'+prefix;
+                this.replaceSourceLines(selectionStart,selectionEnd,next,selectionStart+next.length);
+            }
+            return true;
+        }
+        return false;
+    }
+
     sourceListKey(event) {
         const {start,end,lines,selectionStart,selectionEnd}=this.sourceLines();
         const marker=this.sourceListMarker(lines[0]);
@@ -977,7 +1025,15 @@ export class PackdownEditor extends HTMLElement {
     changeSourceIndent(decrease) {
         const {start,end,lines,selectionStart,selectionEnd}=this.sourceLines();
         const marker=this.sourceListMarker(lines[0]);
-        if(!marker||this.sourceEditor.readOnly||this.sourceEditor.disabled)return;
+        if(this.sourceEditor.readOnly||this.sourceEditor.disabled)return;
+        if(this.sourceQuoteMarker(lines[0])){
+            const changed=lines.map(line=>decrease?line.replace(/^ {0,3}>[ \t]?/,''):'> '+line);
+            const edited=changed.join('\n'),first=changed[0].length-lines[0].length;
+            const from=Math.max(start,selectionStart+first);
+            this.replaceSourceLines(start,end,edited,from,selectionStart===selectionEnd?from:Math.max(from,selectionEnd+edited.length-(end-start)));
+            return;
+        }
+        if(!marker)return;
         const indent=marker[1].length, previous=this.previousSourceMarker(start,indent,decrease);
         if(decrease&&indent===0){this.applySourceList('none');return;}
         if(!decrease&&(!previous||previous[1].length!==indent))return;

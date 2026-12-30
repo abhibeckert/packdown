@@ -21,7 +21,7 @@ support editing and round trips where appropriate.
 - [x] Italic, combined bold/italic and strikethrough.
 - [x] Ordered and unordered lists, including nesting.
 - [x] Standard GFM task-list checkboxes (checked and unchecked).
-- [ ] Blockquotes and horizontal rules.
+- [x] Blockquotes and horizontal rules.
 - [ ] Links and images with alt text, reference links, safe relative/absolute URLs, and basic HTTP/HTTPS autolinks.
 - [ ] Inline and fenced code, optional language identifiers, basic string/number highlighting, indentation-preserving wraps and exact clipboard text.
 - [ ] Tables with headers and column alignment.

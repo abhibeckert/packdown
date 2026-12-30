@@ -75,5 +75,19 @@ cost of recognizing list boundaries in ordinary Markdown.
 
 Peak process RSS: 7,897,088 bytes (7.53 MiB), including the benchmark harness.
 
+## 30 December 2026 — unified quote/list containers and rules
+
+Same host, compiler, fixture and optimized build; 56% CPU idle before the
+run, no concurrent builds or tests, no thermal or performance warnings.
+The original fixture is unchanged, measuring general parser overhead.
+
+| Input bytes | Iterations | Parse median / p95 | HTML median / p95 | Direct HTML median / p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 926 | 100 | 0.140 / 0.181 ms | 0.048 / 0.065 ms | 0.170 / 0.233 ms |
+| 11,598 | 60 | 1.264 / 1.283 ms | 0.443 / 0.454 ms | 1.620 / 1.633 ms |
+| 115,998 | 25 | 12.448 / 12.696 ms | 4.343 / 4.439 ms | 15.911 / 16.210 ms |
+
+Peak process RSS: 7,815,168 bytes (7.45 MiB), including the benchmark harness.
+
 Run `Tools/benchmark.sh` separately from correctness tests. Compare like
 measurements and record the platform, compiler, fixture and build configuration.

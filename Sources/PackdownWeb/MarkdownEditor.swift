@@ -94,7 +94,7 @@ import PackdownCore
 
     private static let typedRule = JSClosure { args in
         guard let root = args.first?.object, root.isConnected.boolean == true else { return .undefined }
-        if !applyTypedTask(root), !applyTypedList(root) { applyTypedFormat(root) }
+        if !applyTypedTask(root), !applyTypedQuote(root), !applyTypedList(root) { applyTypedFormat(root) }
         sync(root); updateFormats(root)
         return .undefined
     }
@@ -120,6 +120,46 @@ import PackdownCore
         _ = selection.addRange?(range)
         _ = document.execCommand?("delete", false, "")
         _ = document.execCommand?(ordered ? "insertOrderedList" : "insertUnorderedList", false, "")
+        return true
+    }
+
+    /// A leading greater-than and space starts a quote. Native indentation
+    /// provides the same editing/undo behavior as the toolbar.
+    private static func applyTypedQuote(_ root: JSObject) -> Bool {
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              node.nodeType.number == 3, editor.contains?(node).boolean == true,
+              node.previousSibling.object == nil, let parent = node.parentElement.object,
+              parent.nodeName.string == "P" || parent.nodeName.string == "BLOCKQUOTE",
+              let text = node.nodeValue.string, selection.anchorOffset.number == 2,
+              text.hasPrefix("> "), let range = document.createRange?().object else { return false }
+        _ = range.setStart?(node, 0)
+        _ = range.setEnd?(node, 2)
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("delete", false, "")
+        _ = document.execCommand?("indent", false, "")
+        _ = root.packdownNormalizeQuotes?()
+        return true
+    }
+
+    /// Enter after a line consisting solely of Markdown rule syntax inserts
+    /// a semantic HR. Waiting for Enter leaves *** available for emphasis.
+    private static func applyTypedRule(_ root: JSObject) -> Bool {
+        guard let editor = element(root, "[data-markdown-editor]"),
+              let selection = JSObject.global.getSelection?().object,
+              selection.isCollapsed.boolean == true, let node = selection.anchorNode.object,
+              editor.contains?(node).boolean == true,
+              let block = (node.nodeType.number == 1 ? node : node.parentElement.object)?.closest?("p, div, blockquote, li").object,
+              block.nodeName.string == "P" || (block.nodeName.string == "DIV" && block.isSameNode?(editor).boolean != true),
+              let text = block.textContent.string, text.count >= 3,
+              MarkdownParser.parse(text).blocks.first?.kind == .thematicBreak,
+              let range = document.createRange?().object else { return false }
+        _ = range.selectNodeContents?(block)
+        _ = selection.removeAllRanges?()
+        _ = selection.addRange?(range)
+        _ = document.execCommand?("insertHorizontalRule", false, "")
         return true
     }
 
@@ -200,12 +240,21 @@ import PackdownCore
             return .undefined
         }
         guard let editor = element(root, "[data-markdown-editor]"), editor.contains?(target).boolean == true else { return .undefined }
-        if key == "Tab", selectedListItem(editor) != nil {
+        if key == "Tab", selectedIndentContext(editor) != nil {
             _ = event.preventDefault?()
             changeIndent(root, decrease: event.shiftKey.boolean == true)
         } else if key == "Enter" {
             _ = event.preventDefault?()
             let shift = event.shiftKey.boolean == true
+            if !shift, applyTypedRule(root) {
+                sync(root); updateFormats(root)
+                return .undefined
+            }
+            if !shift, let context = selectedIndentContext(editor), context.nodeName.string == "BLOCKQUOTE",
+               root.packdownEmptyQuoteLine?().boolean == true {
+                changeIndent(root, decrease: true)
+                return .undefined
+            }
             let oldTask = !shift ? selectedListItem(editor) : nil
             let checked = oldTask.flatMap { root.packdownTaskBox?($0).object?.checked.boolean }
             let empty = oldTask?.textContent.string?.allSatisfy({ $0.isWhitespace }) == true
@@ -287,15 +336,23 @@ import PackdownCore
         return element?.closest?("li").object
     }
 
+    private static func selectedIndentContext(_ editor: JSObject) -> JSObject? {
+        guard let node = JSObject.global.getSelection?().object?.anchorNode.object,
+              editor.contains?(node).boolean == true else { return nil }
+        let element = node.nodeType.number == 1 ? node : node.parentElement.object
+        return element?.closest?("li,blockquote").object
+    }
+
     private static func canIndent(_ item: JSObject) -> Bool {
-        item.previousElementSibling.object != nil
+        item.nodeName.string == "BLOCKQUOTE" || item.previousElementSibling.object != nil
     }
 
     private static func changeIndent(_ root: JSObject, decrease: Bool) {
         guard let editor = element(root, "[data-markdown-editor]"), editor.contentEditable.string == "true",
-              let item = selectedListItem(editor), decrease || canIndent(item) else { return }
+              let item = selectedIndentContext(editor), decrease || canIndent(item) else { return }
         _ = editor.focus?()
         _ = document.execCommand?(decrease ? "outdent" : "indent", false, "")
+        _ = root.packdownNormalizeQuotes?()
         _ = root.packdownCleanTasks?()
         sync(root); updateFormats(root)
     }
@@ -356,7 +413,8 @@ import PackdownCore
         let list = item?.parentElement.object?.nodeName.string
         let task = item.flatMap { root.packdownTaskBox?($0).object } != nil
         _ = root.packdownUpdateList?(task ? "task" : list == "OL" ? "ordered" : (list == "UL" ? "unordered" : "none"))
-        _ = root.packdownUpdateIndent?(item != nil, item.map { canIndent($0) } ?? false, item != nil)
+        let context = inside ? selectedIndentContext(editor) : nil
+        _ = root.packdownUpdateIndent?(context != nil, context.map { canIndent($0) } ?? false, context != nil)
         for command in ["bold", "italic", "strikeThrough"] {
             guard let button = element(root, "[data-markdown-action=\(command)]") else { continue }
             let active = inside && document.queryCommandState?(command).boolean == true
@@ -447,6 +505,16 @@ import PackdownCore
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
             if tag == "BR" { current.append(.hardBreak(style: style)); return }
+            if tag == "HR" {
+                flush()
+                blocks.append(MarkdownBlock([], kind: .thematicBreak))
+                return
+            }
+            if tag == "BLOCKQUOTE" {
+                flush()
+                blocks.append(MarkdownBlock([], kind: .blockquote(readBlocks(node, style: style))))
+                return
+            }
             if tag == "UL" || tag == "OL" {
                 flush()
                 blocks.append(readList(node, style: style))

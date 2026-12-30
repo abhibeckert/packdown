@@ -120,3 +120,21 @@ import Testing
     #expect(MarkdownParser.parse(edited.markdown).html == edited.html)
     #expect(parsed.markdown == source)
 }
+
+@Test func quotesAndRulesRoundTripEditedDocuments() {
+    for source in [
+        "> A\n>> B\n>\n> C",
+        "> - [x] Done\n> - Next",
+        "- > Quoted\n  > More\n- Next",
+        "- A\n  ***\n- B",
+        "Before\n\n---\n\nAfter",
+        ">",
+        "\\> Literal\n\n\\---",
+        "> # Heading\n>\n> Text\n> ***"
+    ] {
+        let parsed = MarkdownParser.parse(source)
+        let edited = MarkdownDocument(blocks: parsed.blocks)
+        #expect(MarkdownParser.parse(edited.markdown).html == edited.html, Comment(rawValue: edited.markdown))
+        #expect(parsed.markdown == source)
+    }
+}

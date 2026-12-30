@@ -140,9 +140,9 @@
     "name" : "Unmatched closer"
   },
   {
-    "html" : "<p>****</p>",
+    "html" : "<hr>",
     "markdown" : "****",
-    "name" : "Empty delimiter"
+    "name" : "Four stars form a thematic rule"
   },
   {
     "html" : "<p><em><strong>triple</strong></em></p>",
@@ -240,9 +240,9 @@
     "name" : "HTML in bold"
   },
   {
-    "html" : "<h2>Title</h2>\n<ul>\n<li>Item &gt; Quote</li>\n</ul>\n<p>`code` [link](https://example.org)</p>",
+    "html" : "<h2>Title</h2>\n<ul>\n<li>Item</li>\n</ul>\n<blockquote>\n<p>Quote</p>\n</blockquote>\n<p>`code` [link](https://example.org)</p>",
     "markdown" : "## Title\n- Item\n> Quote\n\n`code` [link](https://example.org)",
-    "name" : "Heading followed by unsupported blocks"
+    "name" : "Heading followed by lists, quotes and unsupported inline syntax"
   },
   {
     "html" : "<p>```swift let x = 1 ```</p>",
@@ -375,7 +375,7 @@
     "name" : "Generated 001"
   },
   {
-    "html" : "<p>&gt;&quot;*ba__</p>",
+    "html" : "<blockquote>\n<p>&quot;*ba__</p>\n</blockquote>",
     "markdown" : ">\"*ba__",
     "name" : "Generated 002"
   },
@@ -390,7 +390,7 @@
     "name" : "Generated 004"
   },
   {
-    "html" : "<p>\\é​__&amp;a\t*́&amp;&quot;\t👩🏽‍💻b__a👩🏽‍💻é_*******&́ é *** _ \\​ &amp;  </p>",
+    "html" : "<p>\\é​__&amp;a\t*́&amp;&quot;\t👩🏽‍💻b__a👩🏽‍💻é_*******&́ é</p>\n<hr>\n<p>_ \\​ &amp;  </p>",
     "markdown" : "\\é​__&a\t*́&\"\t👩🏽‍💻b__a👩🏽‍💻é_*******&́\r\né\n***\n_\r\n\\​ &  ",
     "name" : "Generated 005"
   },
@@ -430,7 +430,7 @@
     "name" : "Generated 012"
   },
   {
-    "html" : "<p>\\\t  é&#39; &́ &gt;</p>",
+    "html" : "<p>\\\t  é&#39; &́</p>\n<blockquote>\n<p></p>\n</blockquote>",
     "markdown" : "\\\t \né'\r\n&́\r>",
     "name" : "Generated 013"
   },
@@ -440,7 +440,7 @@
     "name" : "Generated 014"
   },
   {
-    "html" : "<p>\t\ta&́é</p>\n<p> ​👩🏽‍💻é   ́&quot;  &lt;</p>\n<p>&gt;b</p>",
+    "html" : "<p>\t\ta&́é</p>\n<p> ​👩🏽‍💻é   ́&quot;  &lt;</p>\n<blockquote>\n<p>b</p>\n</blockquote>",
     "markdown" : "\n\n\t\ta&́é\n\r ​👩🏽‍💻é   ́\"  <\r\r\n\r>b",
     "name" : "Generated 015"
   },
@@ -500,7 +500,7 @@
     "name" : "Generated 026"
   },
   {
-    "html" : "<p>a\\ &́  <strong>&#39;</strong>* ́ *** &gt;*** &#39; *  ́</p>\n<p> \t  &amp;  👩🏽‍💻b</p>",
+    "html" : "<p>a\\ &́  <strong>&#39;</strong>* ́ ***</p>\n<blockquote>\n<hr>\n</blockquote>\n<p>&#39; *  ́</p>\n<p> \t  &amp;  👩🏽‍💻b</p>",
     "markdown" : "\na\\ &́  **'*** ́ ***\r>***\r'\r\n*  ́\n\r \t  &  👩🏽‍💻b",
     "name" : "Generated 027"
   },
@@ -530,7 +530,7 @@
     "name" : "Generated 032"
   },
   {
-    "html" : "<p>&gt; </p>",
+    "html" : "<blockquote>\n</blockquote>",
     "markdown" : "> ",
     "name" : "Generated 033"
   },
@@ -545,7 +545,7 @@
     "name" : "Generated 035"
   },
   {
-    "html" : "<p> ́** <br>&quot;&́ éb__  ́é ***👩🏽‍💻  *́é👩🏽‍💻&#39; 👩🏽‍💻&#39;👩🏽‍💻é*** &amp;&gt; &gt;*́</p>",
+    "html" : "<p> ́** <br>&quot;&́ éb__  ́é ***👩🏽‍💻  *́é👩🏽‍💻&#39; 👩🏽‍💻&#39;👩🏽‍💻é*** &amp;&gt;</p>\n<blockquote>\n<p>*́</p>\n</blockquote>",
     "markdown" : " ́**\r\\\r\n\"&́\r\néb__\r ́é ***👩🏽‍💻  *́é👩🏽‍💻' 👩🏽‍💻'👩🏽‍💻é\\*** &>\r>*́",
     "name" : "Generated 036"
   },
@@ -615,7 +615,7 @@
     "name" : "Generated 049"
   },
   {
-    "html" : "<p> _<em><strong>&amp;\té&#39; <br>&gt;</strong>b&amp;*́ &́a\\​****</em>\t&amp;&quot;&#39; &amp;&quot;</p>",
+    "html" : "<p> __***&amp;\té&#39; \\</p>\n<blockquote>\n<p>*<strong>b&amp;*́ _&́a\\​</strong>**__\t&amp;&quot;&#39; &amp;&quot;</p>\n</blockquote>",
     "markdown" : " __***&\té'\n\\\n>***b&*́\r\n_&́a\\​****__\t&\"' &\"",
     "name" : "Generated 050"
   },
@@ -630,7 +630,7 @@
     "name" : "Generated 052"
   },
   {
-    "html" : "<p>&gt;\t <strong>&quot;_  ́a</strong>&quot;&amp;&́ éa **​  ​ ́&gt;  &gt;</p>",
+    "html" : "<blockquote>\n<p> <strong>&quot;_  ́a</strong>&quot;&amp;&́ éa **​  ​ ́&gt;</p>\n</blockquote>",
     "markdown" : ">\t **\"_\n ́a**\"&&́ éa\n**​  ​ ́>\n >",
     "name" : "Generated 053"
   },
@@ -680,7 +680,7 @@
     "name" : "Generated 062"
   },
   {
-    "html" : "<p>&gt; ***&amp;  &#39;  a*&lt; &amp; 👩🏽‍💻</p>",
+    "html" : "<blockquote>\n</blockquote>\n<p>***&amp;  &#39;  a*&lt; &amp; 👩🏽‍💻</p>",
     "markdown" : ">\r\\***&\r\n '  a*<\r\n&\r👩🏽‍💻",
     "name" : "Generated 063"
   },
@@ -690,12 +690,12 @@
     "name" : "Generated 064"
   },
   {
-    "html" : "<p><em><strong>&amp;&amp;<br>é</strong>&amp;\\é</em>**<em>__   <strong>b​&lt; a &quot;</strong></em>&lt;_&gt; &gt;&lt;*&#39;</p>",
+    "html" : "<p><em><strong>&amp;&amp;<br>é</strong>&amp;\\é</em>**<em>__   <strong>b​&lt; a &quot;</strong></em>&lt;_&gt;</p>\n<blockquote>\n<p>&lt;*&#39;</p>\n</blockquote>",
     "markdown" : "***&&  \né**&\\é****__   **b​<\na\n\"***<_>\n><*'",
     "name" : "Generated 065"
   },
   {
-    "html" : "<p> ́👩🏽‍💻** ́&́__\t&lt;&́&gt;é&quot;<em>*  &amp;</em>_  &gt;*́ <em>&quot;***</em>b*́   ​&lt;👩🏽‍💻&lt;&́</p>",
+    "html" : "<p> ́👩🏽‍💻** ́&́__\t&lt;&́&gt;é&quot;<em>*  &amp;</em>_ </p>\n<blockquote>\n<p>*́ <em>&quot;***</em>b*́   ​&lt;👩🏽‍💻&lt;&́</p>\n</blockquote>",
     "markdown" : " ́👩🏽‍💻** ́&́__\t<&́>é\"_\\*  &__ \r\n>*́\r\n_\"***_b*́   ​<👩🏽‍💻<&́",
     "name" : "Generated 066"
   },
@@ -710,7 +710,7 @@
     "name" : "Generated 068"
   },
   {
-    "html" : "<p>&lt; &́* a** ́é&lt;​é   ́*́\\&gt;a**​&́*́* ́👩🏽‍💻aa👩🏽‍💻 &lt;</p>",
+    "html" : "<p>&lt; &́* a** ́é&lt;​é   ́*́&gt;a**​&́*́* ́👩🏽‍💻aa👩🏽‍💻 &lt;</p>",
     "markdown" : "<\r&́* a** ́é<​é   ́*́\\>a\\**​&́*́* ́👩🏽‍💻aa👩🏽‍💻\r\n<",
     "name" : "Generated 069"
   },
@@ -765,7 +765,7 @@
     "name" : "Generated 079"
   },
   {
-    "html" : "<p>é<em>\\&amp;b&lt;&́  ** &gt; ́<strong>&lt;&quot;é ́_&#39;&quot;&lt;&amp; &́&quot;</strong></em></p>",
+    "html" : "<p>é*\\&amp;b&lt;&́  **</p>\n<blockquote>\n<p> ́<em><strong>&lt;&quot;é ́_&#39;&quot;&lt;&amp; &́&quot;</strong></em>*</p>\n</blockquote>",
     "markdown" : "é*\\&b<&́\r\n **\r> ́***<__\"é__ ́_'\"<&\r&́\"****",
     "name" : "Generated 080"
   },
@@ -805,12 +805,12 @@
     "name" : "Generated 087"
   },
   {
-    "html" : "<p>&gt;*é&quot;👩🏽‍💻__&lt;​&amp;é&amp;&quot; *_&lt;éé__&quot;&́*́👩🏽‍💻 __é*́&lt; ​&́​&#39;</p>",
+    "html" : "<blockquote>\n<p>*é&quot;👩🏽‍💻__&lt;​&amp;é&amp;&quot; *_&lt;éé__&quot;&́*́👩🏽‍💻 __é*́&lt; ​&́​&#39;</p>\n</blockquote>",
     "markdown" : ">*é\"👩🏽‍💻__<​&é&\"\r\n*_<éé__\"&́*́👩🏽‍💻\n__é*́< ​&́​'",
     "name" : "Generated 088"
   },
   {
-    "html" : "<p>​ ́b&gt;<em>&amp; &gt;a</em>****</p>\n<p>_\t_  &#39;\t&#39;\\ ́</p>",
+    "html" : "<p>​ ́b&gt;*&amp;</p>\n<blockquote>\n<p>a*****</p>\n</blockquote>\n<p>_\t_  &#39;\t&#39;\\ ́</p>",
     "markdown" : "​ ́b>*&\n>a*****\r\n\r\n_\t_  '\t'\\ ́\n",
     "name" : "Generated 089"
   },
@@ -985,9 +985,9 @@
     "name" : "Setext blank line prevents heading"
   },
   {
-    "html" : "<p>Title - - -</p>",
+    "html" : "<p>Title</p>\n<hr>",
     "markdown" : "Title\n- - -",
-    "name" : "Setext invalid spaced underline"
+    "name" : "Spaced dashes form a rule rather than Setext"
   },
   {
     "html" : "<h1>**Title</h1>\n<p>More**</p>",
@@ -1265,9 +1265,9 @@
     "html" : "<h2>Title</h2>"
   },
   {
-    "name" : "Thematic rule remains unsupported",
+    "name" : "Spaced thematic rule interrupts a paragraph",
     "markdown" : "Title\n- - -",
-    "html" : "<p>Title - - -</p>"
+    "html" : "<p>Title</p>\n<hr>"
   },
   {
     "name" : "Inert list content",
@@ -1328,5 +1328,85 @@
     "name": "Task text escapes HTML",
     "markdown": "- [x] <script>&",
     "html": "<ul>\n<li><input type=\"checkbox\" disabled checked> &lt;script&gt;&amp;</li>\n</ul>"
+  },
+  {
+    "name": "Quote paragraphs",
+    "markdown": "> First **bold**.\n>\n> Second.",
+    "html": "<blockquote>\n<p>First <strong>bold</strong>.</p>\n<p>Second.</p>\n</blockquote>"
+  },
+  {
+    "name": "Nested quotes",
+    "markdown": "> One\n>> Two\n>>> Three\n>\n> Back",
+    "html": "<blockquote>\n<p>One</p>\n<blockquote>\n<p>Two</p>\n<blockquote>\n<p>Three</p>\n</blockquote>\n</blockquote>\n<p>Back</p>\n</blockquote>"
+  },
+  {
+    "name": "Lazy quote continuation",
+    "markdown": "> One\nContinued\n\nOutside",
+    "html": "<blockquote>\n<p>One Continued</p>\n</blockquote>\n<p>Outside</p>"
+  },
+  {
+    "name": "Quote contains list",
+    "markdown": "> - One\n>   - Nested\n> - Two",
+    "html": "<blockquote>\n<ul>\n<li>One\n<ul>\n<li>Nested</li>\n</ul>\n</li>\n<li>Two</li>\n</ul>\n</blockquote>"
+  },
+  {
+    "name": "List contains quote",
+    "markdown": "- > Quoted\n  > More\n- Normal",
+    "html": "<ul>\n<li>\n<blockquote>\n<p>Quoted More</p>\n</blockquote>\n</li>\n<li>Normal</li>\n</ul>"
+  },
+  {
+    "name": "Quote heading and rule",
+    "markdown": "> # Title\n> ---\n> Paragraph",
+    "html": "<blockquote>\n<h1>Title</h1>\n<hr>\n<p>Paragraph</p>\n</blockquote>"
+  },
+  {
+    "name": "Quoted Setext heading",
+    "markdown": "> Title\n> ---",
+    "html": "<blockquote>\n<h2>Title</h2>\n</blockquote>"
+  },
+  {
+    "name": "Two separate quotes",
+    "markdown": "> First\n\n> Second",
+    "html": "<blockquote>\n<p>First</p>\n</blockquote>\n<blockquote>\n<p>Second</p>\n</blockquote>"
+  },
+  {
+    "name": "Quoted hard break",
+    "markdown": "> A  \n> B",
+    "html": "<blockquote>\n<p>A<br>B</p>\n</blockquote>"
+  },
+  {
+    "name": "Rule variants",
+    "markdown": "---\n\n***\n_ _ _",
+    "html": "<hr>\n<hr>\n<hr>"
+  },
+  {
+    "name": "Rule interrupts list",
+    "markdown": "- One\n---\n- Two",
+    "html": "<ul>\n<li>One</li>\n</ul>\n<hr>\n<ul>\n<li>Two</li>\n</ul>"
+  },
+  {
+    "name": "Rule inside list",
+    "markdown": "- One\n  ***\n- Two",
+    "html": "<ul>\n<li>One\n<hr>\n</li>\n<li>Two</li>\n</ul>"
+  },
+  {
+    "name": "Escaped quote and rule",
+    "markdown": "\\> Not a quote\n\\---",
+    "html": "<p>&gt; Not a quote ---</p>"
+  },
+  {
+    "name": "Indented quote not introduced as a block",
+    "markdown": "    > Literal",
+    "html": "<p>    &gt; Literal</p>"
+  },
+  {
+    "name": "Quote with a task",
+    "markdown": "> - [ ] Task\n> - [x] Done",
+    "html": "<blockquote>\n<ul>\n<li><input type=\"checkbox\" disabled> Task</li>\n<li><input type=\"checkbox\" disabled checked> Done</li>\n</ul>\n</blockquote>"
+  },
+  {
+    "name": "Empty blockquote",
+    "markdown": ">",
+    "html": "<blockquote>\n</blockquote>"
   }
 ]

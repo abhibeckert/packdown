@@ -85,6 +85,8 @@ public struct MarkdownBlock: Equatable, Sendable {
         case paragraph
         case heading(Int)
         indirect case list(MarkdownList)
+        indirect case blockquote([MarkdownBlock])
+        case thematicBreak
     }
 
     public let kind: Kind
@@ -137,7 +139,7 @@ public struct MarkdownDocument: Equatable, Sendable {
         var alternate = false
         for block in blocks {
             if !result.isEmpty {
-                if case .list = block.kind, !loose { result += "\n" }
+                if !loose { result += "\n" }
                 else { result += "\n\n" }
             }
             if case .list(let list) = block.kind {
@@ -148,7 +150,9 @@ public struct MarkdownDocument: Equatable, Sendable {
                 result += renderList(list, alternate: alternate)
             } else {
                 previousList = nil
-                result += renderMarkdown(block)
+                // Inside tight lists a dash rule immediately after text
+                // would be interpreted as a Setext heading.
+                result += !loose && block.kind == .thematicBreak ? "***" : renderMarkdown(block)
             }
         }
         return result
@@ -156,6 +160,11 @@ public struct MarkdownDocument: Equatable, Sendable {
 
     private static func renderMarkdown(_ block: MarkdownBlock) -> String {
         if case .list(let list) = block.kind { return renderList(list) }
+        if case .blockquote(let blocks) = block.kind {
+            return renderBlocks(blocks, loose: true).split(separator: "\n", omittingEmptySubsequences: false)
+                .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
+        }
+        if case .thematicBreak = block.kind { return "---" }
         var result = ""
         var nesting = InlineNesting()
         let inlines = block.inlines
@@ -181,7 +190,7 @@ public struct MarkdownDocument: Equatable, Sendable {
         switch block.kind {
         case .paragraph:
             return protectBlockSyntax(result)
-        case .list:
+        case .list, .blockquote, .thematicBreak:
             return "" // handled above
         case .heading(let level):
             if level <= 2, result.contains("\n") {
@@ -207,7 +216,7 @@ public struct MarkdownDocument: Equatable, Sendable {
             if let checked = item.checked {
                 let separator: String
                 if body.isEmpty { separator = "" }
-                else if let first = item.blocks.first, case .list = first.kind { separator = "\n" }
+                else if let first = item.blocks.first, first.kind != .paragraph { separator = "\n" }
                 else { separator = " " }
                 body = (checked ? "[x]" : "[ ]") + separator + body
             } else if body.hasPrefix("[ ]") || body.hasPrefix("[x]") || body.hasPrefix("[X]") {
@@ -224,6 +233,11 @@ public struct MarkdownDocument: Equatable, Sendable {
             let start = line.firstIndex(where: { $0 != " " }) ?? line.endIndex
             guard start != line.endIndex, line.distance(from: line.startIndex, to: start) <= 3 else { return String(line) }
             let marker = line[start]
+            if marker == ">" { return String(line[..<start]) + "\\" + String(line[start...]) }
+            if marker == "-", line[start...].filter({ $0 == "-" }).count >= 3,
+               line[start...].allSatisfy({ $0 == "-" || $0 == " " || $0 == "\t" }) {
+                return String(line[..<start]) + "\\" + String(line[start...])
+            }
             if marker == "+" || marker == "-" {
                 let next = line.index(after: start)
                 if next == line.endIndex || line[next] == " " || line[next] == "\t" {

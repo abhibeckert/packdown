@@ -10,6 +10,7 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginList(ordered: Bool, start: Int), endList(loose: Bool)
         case beginListItem, endListItem
         case taskMarker(checked: Bool)
+        case beginBlockQuote, endBlockQuote, thematicBreak
         case beginStrong, endStrong
         case beginEmphasis, endEmphasis
         case beginStrikethrough, endStrikethrough
@@ -42,6 +43,7 @@ public enum MarkdownParser {
         var baseIndent: Int
         var contentIndent: Int
         var loose = false
+        var isQuote: Bool { marker == ">" }
     }
 
     /// Stream syntax in source order. Return false from the consumer to stop
@@ -72,7 +74,7 @@ public enum MarkdownParser {
         var buffer = ""
         var count = 0
         var pendingSpaces: String.Index?
-        var lists: [ListFrame] = []
+        var containers: [ListFrame] = []
         var blankBeforeBlock = false
         var taskParagraph = false
 
@@ -178,16 +180,6 @@ public enum MarkdownParser {
             let marker = source[p]
             p = after(p)
             guard p == end || source[p] == " " || source[p] == "\t" || isNewline(source[p]) else { return nil }
-            // Leave thematic rules literal until the block-rule feature is
-            // implemented. Three identical spaced bullets are not three lists.
-            if !ordered && (marker == "-" || marker == "*") {
-                var q = p, count = 1
-                while q < end, source[q] == marker || source[q] == " " || source[q] == "\t" {
-                    if source[q] == marker { count += 1 }
-                    q = after(q)
-                }
-                if count >= 3 && (q == end || isNewline(source[q])) { return nil }
-            }
             let markerEnd = indent + digits + 1
             let (afterPadding, paddingEnd) = indentation(p, column: markerEnd)
             let empty = afterPadding == end || isNewline(source[afterPadding])
@@ -199,121 +191,153 @@ public enum MarkdownParser {
                               contentStart: contentStart, empty: empty)
         }
 
-        func fittingMarker(_ marker: ListMarker) -> Bool {
-            if lists.isEmpty { return marker.indent <= 3 }
-            for frame in lists.reversed() {
-                if marker.indent >= frame.contentIndent {
-                    return marker.indent <= frame.contentIndent + 3
-                }
-                if marker.indent >= frame.baseIndent && marker.indent <= frame.baseIndent + 3 { return true }
+        func quoteOpening(_ start: String.Index) -> (marker: String.Index, content: String.Index)? {
+            guard let marker = skipIndent(start), marker < end, source[marker] == ">" else { return nil }
+            var content = after(marker)
+            if content < end, source[content] == " " || source[content] == "\t" { content = after(content) }
+            return (marker, content)
+        }
+
+        func thematicBreak(_ start: String.Index) -> (lineEnd: String.Index, following: String.Index)? {
+            guard var p = skipIndent(start), p < end else { return nil }
+            let marker = source[p]
+            guard marker == "-" || marker == "*" || marker == "_" else { return nil }
+            var count = 0
+            while p < end, source[p] == marker || source[p] == " " || source[p] == "\t" {
+                if source[p] == marker { count += 1 }
+                p = after(p)
             }
-            return marker.indent <= 3
+            guard count >= 3, p == end || isNewline(source[p]) else { return nil }
+            return (p, p < end ? after(p) : p)
         }
 
-        func listInterrupts(_ start: String.Index) -> Bool {
-            guard let marker = listMarker(start), fittingMarker(marker) else { return false }
-            return !lists.isEmpty || (!marker.empty && (!marker.ordered || marker.start == 1))
+        // Match only the current line's container prefix. A quote resets the
+        // column count; list indentation is measured within that quote.
+        func matchPrefix(_ raw: String.Index) -> (position: String.Index, column: Int, matched: Int) {
+            var position = raw, column = 0, matched = 0
+            for frame in containers {
+                if frame.isQuote {
+                    guard let quote = quoteOpening(position) else { break }
+                    position = quote.content
+                    column = 0
+                } else {
+                    let (next, width) = indentation(position, column: column, to: frame.contentIndent)
+                    guard width >= frame.contentIndent else { break }
+                    position = next
+                    column = width
+                }
+                matched += 1
+            }
+            return (position, column, matched)
         }
 
-        func contentStart(_ start: String.Index) -> String.Index {
-            guard let frame = lists.last else { return start }
-            let (content, width) = indentation(start, to: frame.contentIndent)
-            return width >= frame.contentIndent ? content : start
-        }
+        func contentStart(_ start: String.Index) -> String.Index { matchPrefix(start).position }
 
         func underline(_ start: String.Index) -> (level: Int, lineEnd: String.Index, following: String.Index)? {
-            // A sibling empty list marker is not a Setext underline.
-            if !lists.isEmpty && contentStart(start) == start { return nil }
-            return setextUnderline(contentStart(start))
+            let prefix = matchPrefix(start)
+            guard prefix.matched == containers.count else { return nil }
+            return setextUnderline(prefix.position)
         }
 
         func continuation(_ start: String.Index) -> Bool {
-            nonblank(start) && underline(start) == nil && atxOpening(contentStart(start)) == nil && !listInterrupts(start)
+            let prefix = matchPrefix(start)
+            let position = prefix.position
+            guard nonblank(position), underline(start) == nil, atxOpening(position) == nil,
+                  quoteOpening(position) == nil, thematicBreak(position) == nil else { return false }
+            if let marker = listMarker(position, column: prefix.column), marker.indent <= prefix.column + 3 {
+                let inList = containers.contains { !$0.isQuote }
+                if inList || (!marker.empty && (!marker.ordered || marker.start == 1)) { return false }
+            }
+            // Lazy continuation of an open paragraph is allowed when a list
+            // or quote marker is omitted, but never across a new block.
+            return true
         }
 
-        func closeList(_ at: String.Index) -> Bool {
-            let frame = lists.removeLast()
+        func closeContainer(_ at: String.Index) -> Bool {
+            let frame = containers.removeLast()
+            if frame.isQuote { return emit(.endBlockQuote, at, at) }
             return emit(.endListItem, at, at) && emit(.endList(loose: frame.loose), at, at)
         }
 
         func beginList(_ marker: ListMarker, base: Int, at: String.Index) -> Bool {
-            lists.append(ListFrame(marker: marker.marker, ordered: marker.ordered, baseIndent: base,
+            containers.append(ListFrame(marker: marker.marker, ordered: marker.ordered, baseIndent: base,
                                    contentIndent: marker.contentIndent))
             return emit(.beginList(ordered: marker.ordered, start: marker.start), at, at)
                 && emit(.beginListItem, marker.markerStart, marker.contentStart)
         }
 
-        // Reconcile the open lists before starting the next block, not before
-        // scanning the whole list. An item/heading consumer can cancel at once.
+        func taskOpening(_ position: String.Index) -> (checked: Bool, finish: String.Index)? {
+            guard position < end, source[position] == "[" else { return nil }
+            let state = after(position)
+            guard state < end, [" ", "\t", "x", "X"].contains(source[state]) else { return nil }
+            let close = after(state)
+            guard close < end, source[close] == "]" else { return nil }
+            let finish = after(close)
+            guard finish == end || isNewline(source[finish]) || source[finish] == " " || source[finish] == "\t" else { return nil }
+            return (source[state] == "x" || source[state] == "X", finish)
+        }
+
+        // Reconcile existing containers, then open any new ones. No line
+        // body is scanned before emitting its quote/list opening event.
         func startBlock(_ raw: String.Index) -> (String.Index, Bool)? {
             taskParagraph = false
-            var position = raw
-            var column = 0
-            var emptyItem = false
-            var first = true
-            while true {
+            let prefix = matchPrefix(raw)
+            var position = prefix.position, column = prefix.column
+            var openedItem = false
+            if position != raw, !nonblank(position) {
+                // Blank lines within quotes keep any inner lists open;
+                // an unmarked blank line closes the quote itself.
+                if let quote = containers.indices.dropFirst(prefix.matched).first(where: { containers[$0].isQuote }) {
+                    while containers.count > quote { guard closeContainer(position) else { return nil } }
+                }
+                blankBeforeBlock = true
+                return (position, true)
+            }
+            if prefix.matched < containers.count {
+                let frame = containers[prefix.matched]
                 let candidate = listMarker(position, column: column)
-                let (_, indent) = indentation(position, column: column)
-                var opened = false
-                while let frame = lists.last {
-                    if let marker = candidate, marker.indent >= frame.contentIndent,
-                       marker.indent <= frame.contentIndent + 3 {
-                        if blankBeforeBlock { lists[lists.count-1].loose = true }
-                        guard beginList(marker, base: frame.contentIndent, at: position) else { return nil }
-                        opened = true
-                        break
-                    }
-                    if let marker = candidate, marker.indent < frame.contentIndent,
-                       marker.indent >= frame.baseIndent, marker.indent <= frame.baseIndent + 3,
-                       marker.marker == frame.marker, marker.ordered == frame.ordered {
-                        if blankBeforeBlock { lists[lists.count-1].loose = true }
-                        guard emit(.endListItem, position, position), emit(.beginListItem, marker.markerStart, marker.contentStart) else { return nil }
-                        lists[lists.count-1].contentIndent = marker.contentIndent
-                        opened = true
-                        break
-                    }
-                    if indent >= frame.contentIndent {
-                        if blankBeforeBlock { lists[lists.count-1].loose = true }
-                        blankBeforeBlock = false
-                        return (first ? contentStart(position) : position, false)
-                    }
-                    guard closeList(position) else { return nil }
-                }
-                if !opened, lists.isEmpty, let marker = candidate, marker.indent <= 3 {
-                    guard beginList(marker, base: 0, at: position) else { return nil }
-                    opened = true
-                }
-                if opened, let marker = candidate {
-                    blankBeforeBlock = false
+                if !frame.isQuote, let marker = candidate, thematicBreak(position) == nil,
+                   marker.indent < frame.contentIndent, marker.indent >= frame.baseIndent,
+                   marker.indent <= frame.baseIndent + 3, marker.marker == frame.marker, marker.ordered == frame.ordered {
+                    while containers.count > prefix.matched + 1 { guard closeContainer(position) else { return nil } }
+                    if blankBeforeBlock { containers[containers.count - 1].loose = true }
+                    guard emit(.endListItem, position, position), emit(.beginListItem, marker.markerStart, marker.contentStart) else { return nil }
+                    containers[containers.count - 1].contentIndent = marker.contentIndent
                     position = marker.contentStart
                     column = marker.contentIndent
-                    first = false
-                    emptyItem = marker.empty
-                    if emptyItem { return (position, true) }
-                    // A task marker belongs to the initial paragraph, not
-                    // to the indentation of the enclosing list.
-                    if position < end, source[position] == "[" {
-                        let state = after(position)
-                        if state < end, [" ", "\t", "x", "X"].contains(source[state]) {
-                            let close = after(state)
-                            if close < end, source[close] == "]" {
-                                let finish = after(close)
-                                if finish == end || isNewline(source[finish]) || source[finish] == " " || source[finish] == "\t" {
-                                    guard emit(.taskMarker(checked: source[state] == "x" || source[state] == "X"), position, finish) else { return nil }
-                                    position = indentation(finish).0
-                                    taskParagraph = true
-                                    return (position, position == end || isNewline(source[position]))
-                                }
-                            }
-                        }
-                    }
-                    // Compact nesting such as "- - item" uses the same rule
-                    // as a nested marker on the next, indented line.
-                    if listMarker(position, column: column) != nil { continue }
-                    return (position, false)
+                    openedItem = true
+                    blankBeforeBlock = false
+                } else {
+                    while containers.count > prefix.matched { guard closeContainer(position) else { return nil } }
                 }
-                blankBeforeBlock = false
-                return (position, emptyItem)
+            }
+            if blankBeforeBlock, containers.last?.isQuote == false { containers[containers.count - 1].loose = true }
+            blankBeforeBlock = false
+            while true {
+                if !nonblank(position) { return (position, true) }
+                if openedItem, let task = taskOpening(position) {
+                    guard emit(.taskMarker(checked: task.checked), position, task.finish) else { return nil }
+                    position = indentation(task.finish).0
+                    taskParagraph = true
+                    return (position, !nonblank(position))
+                }
+                if let quote = quoteOpening(position) {
+                    containers.append(ListFrame(marker: ">", ordered: false, baseIndent: column, contentIndent: 0))
+                    guard emit(.beginBlockQuote, quote.marker, quote.content) else { return nil }
+                    position = quote.content
+                    column = 0
+                    openedItem = false
+                    continue
+                }
+                if thematicBreak(position) == nil,
+                   let marker = listMarker(position, column: column), marker.indent <= column + 3 {
+                    guard beginList(marker, base: column, at: position) else { return nil }
+                    position = marker.contentStart
+                    column = marker.contentIndent
+                    openedItem = true
+                    continue
+                }
+                return (position, false)
             }
         }
 
@@ -415,7 +439,7 @@ public enum MarkdownParser {
         }
 
         var previous: Character?
-        while index < end || paragraph || !lists.isEmpty {
+        while index < end || paragraph || !containers.isEmpty {
             if let active = heading, index == active.contentEnd {
                 appendSpaces(until: index)
                 guard flush(index), emit(.endHeading(level: active.level), index, active.lineEnd) else { return false }
@@ -430,12 +454,15 @@ public enum MarkdownParser {
                     appendSpaces(until: end)
                     guard flush(end), emit(.endParagraph, end, end) else { return false }
                 }
-                while !lists.isEmpty { guard closeList(end) else { return false } }
+                while !containers.isEmpty { guard closeContainer(end) else { return false } }
                 break
             }
             if !paragraph {
                 guard nonblank(index) else {
-                    blankBeforeBlock = !lists.isEmpty
+                    if let quote = containers.firstIndex(where: { $0.isQuote }) {
+                        while containers.count > quote { guard closeContainer(index) else { return false } }
+                    }
+                    blankBeforeBlock = !containers.isEmpty
                     while index < end {
                         let char = source[index]
                         index = after(index)
@@ -447,6 +474,11 @@ public enum MarkdownParser {
                 index = start
                 if emptyItem {
                     if index < end, isNewline(source[index]) { index = after(index) }
+                    continue
+                }
+                if !taskParagraph, let rule = thematicBreak(index) {
+                    guard emit(.thematicBreak, index, rule.lineEnd) else { return false }
+                    index = rule.following
                     continue
                 }
                 paragraph = true
@@ -515,7 +547,7 @@ public enum MarkdownParser {
                     index = following
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" || escaped == "+" || escaped == "." || escaped == ")" || escaped == "[" || escaped == "]" || escaped == ">" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -559,6 +591,7 @@ enum MarkdownDocumentBuilder {
     private struct ListFrame {
         var ordered: Bool
         var start: Int
+        var quote = false
         var items: [MarkdownListItem] = []
         var item: [MarkdownBlock] = []
         var checked: Bool?
@@ -583,6 +616,11 @@ enum MarkdownDocumentBuilder {
             switch event.kind {
             case .beginParagraph, .beginHeading, .beginListItem: break
             case .beginList(let ordered, let start): lists.append(ListFrame(ordered: ordered, start: start))
+            case .beginBlockQuote: lists.append(ListFrame(ordered: false, start: 1, quote: true))
+            case .endBlockQuote:
+                let quote = lists.removeLast()
+                append(MarkdownBlock([], kind: .blockquote(quote.item)))
+            case .thematicBreak: append(MarkdownBlock([], kind: .thematicBreak))
             case .taskMarker(let checked):
                 lists[lists.count - 1].checked = checked
             case .endListItem:

@@ -8,6 +8,9 @@ public enum MarkdownHTMLRenderer {
             switch event.kind {
             case .beginParagraph, .beginHeading, .beginListItem: break
             case .beginList(let ordered, let start): writer.beginList(ordered: ordered, start: start)
+            case .beginBlockQuote: writer.beginQuote()
+            case .endBlockQuote: writer.endQuote()
+            case .thematicBreak: writer.addBlock(RenderedBlock(html: "<hr>", paragraph: false))
             case .taskMarker(let checked): writer.setTask(checked)
             case .endListItem: writer.endListItem()
             case .endList(let loose): writer.endList(loose: loose)
@@ -41,6 +44,7 @@ public enum MarkdownHTMLRenderer {
     private struct ListFrame {
         let ordered: Bool
         let start: Int
+        var quote = false
         var items: [(blocks: [RenderedBlock], checked: Bool?)] = []
         var checked: Bool?
         var current: [RenderedBlock] = []
@@ -61,10 +65,26 @@ public enum MarkdownHTMLRenderer {
                     endListItem()
                 }
                 endList(loose: list.loose)
+            } else if case .blockquote(let blocks) = block.kind {
+                beginQuote()
+                for child in blocks { render(child) }
+                endQuote()
+            } else if case .thematicBreak = block.kind {
+                addBlock(RenderedBlock(html: "<hr>", paragraph: false))
             } else {
                 for inline in block.inlines { append(inline) }
                 endBlock(block.kind)
             }
+        }
+
+        mutating func beginQuote() {
+            lists.append(ListFrame(ordered: false, start: 1, quote: true))
+        }
+
+        mutating func endQuote() {
+            let quote = lists.removeLast()
+            let body = quote.current.map { $0.render(tight: false) }.joined(separator: "\n")
+            addBlock(RenderedBlock(html: "<blockquote>\n" + (body.isEmpty ? "" : body + "\n") + "</blockquote>", paragraph: false))
         }
 
         mutating func beginList(ordered: Bool, start: Int) {
@@ -128,7 +148,7 @@ public enum MarkdownHTMLRenderer {
                 content = String(content.drop(while: { $0 == " " || $0 == "\t" }).reversed()
                     .drop(while: { $0 == " " || $0 == "\t" }).reversed())
                 addBlock(RenderedBlock(html: "<" + tag + ">" + content + "</" + tag + ">", paragraph: false))
-            case .list: break
+            case .list, .blockquote, .thematicBreak: break
             }
             content = ""
         }

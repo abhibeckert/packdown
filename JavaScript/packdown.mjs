@@ -65,8 +65,8 @@ function renderBlock(source, level = 0) {
             if (next === '\n') {
                 buffer += '<br>'; flush(); i += 2; continue;
             }
-            if ('*_~\\#-=+.)[]'.includes(next)) {
-                buffer += next; i += 2; continue;
+            if ('*_~\\#-=+.)[]>'.includes(next)) {
+                buffer += escapes[next] ?? next; i += 2; continue;
             }
         }
         if (events.has(i)) {
@@ -100,7 +100,6 @@ function markerAt(line, column = 0) {
     const [i, indent] = indentation(line,column);
     const m = /^(?:([0-9]{1,9})([.)])|([-+*]))(?=[ \t]|$)/.exec(line.slice(i));
     if (!m) return null;
-    if (/^(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,})[ \t]*$/.test(line.slice(i))) return null;
     const marker = m[2] || m[3], ordered = m[1] != null, start = ordered ? +m[1] : 1;
     const rest = line.slice(i+m[0].length), markerEnd = indent + m[0].length;
     const [padding, paddingEnd] = indentation(rest,markerEnd);
@@ -110,6 +109,15 @@ function markerAt(line, column = 0) {
 }
 const atx = line => /^ {0,3}(#{1,6})(?:[ \t]+|$)([\s\S]*)$/.exec(line);
 const setext = line => /^ {0,3}(=+|-+)[ \t]*$/.exec(line);
+const quote = line => {
+    const m=/^ {0,3}>[ \t]?/.exec(line);
+    if(!m||!/[\x80-\uffff]/.test(line.slice(0,m[0].length+2)))return m;
+    const chars=graphemes(line),i=m[0].indexOf('>');
+    if(chars[i]!=='>'||chars.slice(0,i).some(c=>c!==' '))return null;
+    return [chars.slice(0,i+1+([' ','\t'].includes(chars[i+1])?1:0)).join('')];
+};
+const rule = line => /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
+const nonblank = line => /[^ \t]/.test(line);
 
 export function renderMarkdown(source) {
     if (typeof source !== 'string') throw new TypeError('Markdown must be a string.');
@@ -125,7 +133,11 @@ export function renderMarkdown(source) {
         }
     };
     const endItem = () => { const frame=top(); frame.items.push([frame.item,frame.checked]); frame.item=[]; frame.checked=null; };
-    const closeList = () => {
+    const closeContainer = () => {
+        if(top().quote){
+            const frame=lists.pop(),body=frame.item.map(([html])=>html).join('\n');
+            append('<blockquote>\n'+(body?body+'\n':'')+'</blockquote>');return;
+        }
         endItem();
         const {ordered,start,loose,items} = lists.pop(), tag=ordered?'ol':'ul';
         let html='<'+tag+(ordered&&start!==1?' start="'+start+'"':'')+'>\n';
@@ -146,70 +158,70 @@ export function renderMarkdown(source) {
         append(html+'</'+tag+'>');
     };
     const beginList = (m,base) => lists.push({...m,base,loose:false,items:[],item:[]});
-    const fitting = m => {
-        for(let i=lists.length-1;i>=0;i--) {
-            const f=lists[i];
-            if(m.indent>=f.contentIndent)return m.indent<=f.contentIndent+3;
-            if(m.indent>=f.base&&m.indent<=f.base+3)return true;
+    const match = raw => {
+        let line=raw,column=0,matched=0;
+        for(const frame of lists){
+            if(frame.quote){
+                const q=quote(line);if(!q)break;
+                line=line.slice(q[0].length);column=0;
+            }else{
+                const [i,width]=indentation(line,column,frame.contentIndent);
+                if(width<frame.contentIndent)break;
+                line=line.slice(i);column=width;
+            }
+            matched++;
         }
-        return m.indent<=3;
+        return [line,column,matched];
     };
-    const interrupts = line => {
-        const m=markerAt(line);
-        return m&&fitting(m)&&(lists.length||(!m.empty&&(!m.ordered||m.start===1)));
-    };
-    const content = line => {
-        if (!top()) return line;
-        const [i,width]=indentation(line,0,top().contentIndent);
-        return width>=top().contentIndent?line.slice(i):line;
+    const closeMissingQuote = matched => {
+        const i=lists.findIndex((frame,i)=>i>=matched&&frame.quote);
+        if(i>=0)while(lists.length>i)closeContainer();
     };
     const startBlock = raw => {
-        let line=raw,column=0;taskParagraph=false;
-        for(;;) {
-            const m=markerAt(line,column), [,indent]=indentation(line,column);
-            let opened=false;
-            while(top()) {
-                const f=top();
-                if(m&&m.indent>=f.contentIndent&&m.indent<=f.contentIndent+3){
-                    if(blank)f.loose=true;
-                    beginList(m,f.contentIndent);opened=true;break;
-                }
-                if(m&&m.indent<f.contentIndent&&m.indent>=f.base&&m.indent<=f.base+3&&m.marker===f.marker&&m.ordered===f.ordered){
-                    if(blank)f.loose=true;
-                    endItem();f.contentIndent=m.contentIndent;opened=true;break;
-                }
-                if(indent>=f.contentIndent){
-                    if(blank)f.loose=true;
-                    blank=false;return [column?line:content(line),false];
-                }
-                closeList();
-            }
-            if(!opened&&!top()&&m&&m.indent<=3){beginList(m,0);opened=true;}
-            blank=false;
-            if(!opened)return [line,false];
-            line=m.content;column=m.contentIndent;
-            if(m.empty)return [line,true];
-            const task=/^\[([ xX\t])\](?:[ \t]+|$)/.exec(line);
-            if(task){top().checked=/[xX]/.test(task[1]);line=line.slice(task[0].length);taskParagraph=true;return [line,!line.length];}
-            if(!markerAt(line,column))return [line,false];
+        let [line,column,matched]=match(raw),openedItem=false;
+        if(!nonblank(line)){closeMissingQuote(matched);blank=true;return [line,true];}
+        if(matched<lists.length){
+            const f=lists[matched],m=markerAt(line,column);
+            if(!f.quote&&m&&!rule(line)&&m.indent<f.contentIndent&&m.indent>=f.base&&m.indent<=f.base+3&&m.marker===f.marker&&m.ordered===f.ordered){
+                while(lists.length>matched+1)closeContainer();
+                if(blank)f.loose=true;
+                endItem();f.contentIndent=m.contentIndent;
+                line=m.content;column=m.contentIndent;openedItem=true;blank=false;
+            }else while(lists.length>matched)closeContainer();
+        }
+        if(blank&&top()&&!top().quote)top().loose=true;
+        blank=false;
+        for(;;){
+            if(!nonblank(line))return [line,true];
+            const task=openedItem&&/^\[([ xX\t])\](?:[ \t]+|$)/.exec(line);
+            if(task){top().checked=/[xX]/.test(task[1]);line=line.slice(task[0].length);taskParagraph=true;return [line,!nonblank(line)];}
+            const q=quote(line);
+            if(q){lists.push({quote:true,item:[]});line=line.slice(q[0].length);column=0;openedItem=false;continue;}
+            const m=markerAt(line,column);
+            if(m&&!rule(line)&&m.indent<=column+3){beginList(m,column);line=m.content;column=m.contentIndent;openedItem=true;continue;}
+            return [line,false];
         }
     };
     for (const raw of source.split(/\r\n|\r|\n/)) {
-        if (/^[ \t]*$/.test(raw)) {flush();blank=!!top();continue;}
+        if (!nonblank(raw)) {flush();closeMissingQuote(0);blank=!!top();continue;}
         if(lines.length){
-            const adjusted=content(raw);
-            const underline=top()&&adjusted===raw?null:setext(adjusted);
+            const [adjusted,column,matched]=match(raw);
+            const underline=matched===lists.length?setext(adjusted):null;
             if(underline&&!taskParagraph){flush(underline[1][0]==='='?1:2);continue;}
-            if(!underline&&!atx(adjusted)&&!interrupts(raw)){lines.push(adjusted);continue;}
+            const m=markerAt(adjusted,column);
+            const interrupts=m&&m.indent<=column+3&&(lists.some(f=>!f.quote)||(!m.empty&&(!m.ordered||m.start===1)));
+            if(nonblank(adjusted)&&!underline&&!atx(adjusted)&&!quote(adjusted)&&!rule(adjusted)&&!interrupts){lines.push(adjusted);continue;}
             flush();
         }
+        taskParagraph=false;
         const [line,empty]=startBlock(raw);
         if(empty)continue;
+        if(!taskParagraph&&rule(line)){append('<hr>');continue;}
         const heading=taskParagraph?null:atx(line);
         if(heading)append(renderBlock(heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').replace(/[ \t]+$/, ''),heading[1].length));
         else lines.push(line);
     }
     flush();
-    while(top())closeList();
+    while(top())closeContainer();
     return output.map(([html])=>html).join('\n');
 }

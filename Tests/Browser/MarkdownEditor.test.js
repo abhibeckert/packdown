@@ -432,6 +432,56 @@ export function registerTests(test) {
         source.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
         equal(f.field.value,'- [ ] First\n');
     });
+    test('block quotes and horizontal rules render semantically and survive edits', async context => {
+        const source='> A **quote**\n>\n> Second\n\n---\n\nOutside';
+        const f=await fixture(context,source);
+        equal(f.editor.querySelector('blockquote strong').textContent,'quote');
+        equal(f.editor.querySelectorAll('blockquote > p').length,2);
+        equal(f.editor.querySelectorAll('hr').length,1);
+        equal(f.output.value,source);
+        f.editor.focus();select(f.editor.querySelector('blockquote strong').firstChild,5);
+        insert(' updated');
+        equal(f.output.value,'> A **quote updated**\n>\n> Second\n\n---\n\nOutside');
+    });
+    test('quote indentation reuses the list indent controls without new toolbar icons', async context => {
+        const f=await fixture(context,'Outside\n\n> Quoted');
+        f.editor.focus();f.root.querySelector('[data-markdown-action=menu]').click();
+        const button=action=>f.root.querySelector('[data-markdown-action='+action+']');
+        select(f.editor.querySelector('p').firstChild,2);
+        document.dispatchEvent(new Event('selectionchange'));equal(button('indent').inert,true);
+        select(f.editor.querySelector('blockquote p').firstChild,2);
+        document.dispatchEvent(new Event('selectionchange'));equal(button('indent').inert,false);
+        equal(button('indent').disabled,false);equal(button('outdent').disabled,false);
+        button('indent').click();equal(f.output.value,'Outside\n\n> > Quoted',f.editor.innerHTML);
+        button('outdent').click();equal(f.output.value,'Outside\n\n> Quoted',f.editor.innerHTML);
+        button('outdent').click();equal(f.output.value,'Outside\n\nQuoted',f.editor.innerHTML);
+        equal(button('indent').inert,true);
+    });
+    test('typing quote syntax creates a rich block quote and empty Enter exits', async context => {
+        const f=await fixture(context,'');f.editor.focus();select(f.editor.querySelector('p'),0);
+        insert('>');insert(' ');await new Promise(resolve=>setTimeout(resolve,60));
+        insert('Quote');equal(f.output.value,'> Quote',f.editor.innerHTML);
+        enter(f.editor);enter(f.editor);insert('Outside');
+        equal(f.output.value,'> Quote\n\nOutside',f.editor.innerHTML);
+    });
+    test('horizontal rule syntax converts on Enter without taking away emphasis syntax', async context => {
+        const f=await fixture(context,'');f.editor.focus();select(f.editor.querySelector('p'),0);
+        insert('---');enter(f.editor);
+        equal(f.editor.querySelectorAll('hr').length,1,f.editor.innerHTML);
+        insert('After');equal(f.output.value,'---\n\nAfter',f.editor.innerHTML);
+    });
+    test('source quote indent and outdent affect quote depth and Enter continues it', async context => {
+        const f=prototype('> Quoted');context.mount(f.field);await f.mount();f.field.mode='markdown';
+        const source=f.field.sourceEditor,button=action=>f.root.querySelector('[data-markdown-action='+action+']');
+        source.focus();source.setSelectionRange(source.value.length,source.value.length);source.dispatchEvent(new Event('select'));
+        equal(button('indent').inert,false);
+        button('indent').click();equal(f.field.value,'> > Quoted');
+        button('outdent').click();equal(f.field.value,'> Quoted');
+        source.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+        equal(f.field.value,'> Quoted\n> ');
+        source.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+        equal(f.field.value,'> Quoted\n');
+    });
     test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
         const source = 'First  paragraph.\n\nSecond paragraph.';
         const f = await fixture(context,source);

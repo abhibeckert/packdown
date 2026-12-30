@@ -183,3 +183,24 @@ private struct MeasuredSource: Collection {
     #expect(!completed)
     #expect(markers == ["[X]"])
 }
+
+@Test func quoteOpeningAndRuleRangesAreStreamed() {
+    let source = "> > # Heading\n> > ***\n\nOutside"
+    var ranges: [String] = []
+    MarkdownParser.stream(source) { event in
+        switch event.kind {
+        case .beginBlockQuote, .thematicBreak: ranges.append(String(source[event.range]))
+        default: break
+        }
+        return true
+    }
+    #expect(ranges == ["> ", "> ", "***"])
+    let long = "> # " + String(repeating: "x", count: 100_000)
+    let reads = Reads()
+    let completed = MarkdownParser.scan(MeasuredSource(source: long, reads: reads)) { event in
+        #expect(event.kind == .beginBlockQuote)
+        return false
+    }
+    #expect(!completed)
+    #expect(reads.count < 20)
+}
