@@ -1417,7 +1417,7 @@ export function registerTests(test) {
         const chevron=trigger.querySelector('[data-markdown-chevron]');
         const actions=menu.querySelector('[data-markdown-actions]');
         const formatting=menu.querySelector('[data-markdown-formatting]');
-        const bold=formatting.querySelector('button');
+        const bold=formatting.querySelector('[data-markdown-action=bold]');
         const sw=f.field.modeSwitch;
         const frame=sw.querySelector('[data-markdown-mode-frame]');
         const highlight=sw.querySelector('[data-markdown-mode-highlight]');
@@ -1682,41 +1682,69 @@ export function registerTests(test) {
         equal(f.field.value,'Alpha **Beta**');
     });
 
-    test('toolbar opening and closing never moves rich text or changes source padding', async context => {
-        const source = 'A long line of text that continues beneath the formatting controls. '.repeat(12).trim();
+    test('toolbar groups follow structural, inline and insertion order with subtle gaps', async context => {
+        const f=await fixture(context,'Text');
+        const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        const formatting=f.root.querySelector('[data-markdown-formatting]');
+        trigger.click();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
+        const order=[...formatting.children].map(node=>node.dataset.markdownAction??'list');
+        equal(order.join(','),'heading,list,outdent,indent,bold,italic,strikeThrough,link,image,table');
+        const button=action=>formatting.querySelector('[data-markdown-action='+action+']');
+        equal(parseFloat(getComputedStyle(button('bold')).marginInlineStart)>0,true);
+        equal(parseFloat(getComputedStyle(button('image')).marginInlineStart)>0,true);
+        equal(parseFloat(getComputedStyle(button('table')).marginInlineEnd)>0,true);
+        equal(parseFloat(getComputedStyle(button('italic')).marginInlineStart),0);
+    });
+
+    test('the toolbar float follows its size, wraps top text and scrolls with the document', async context => {
+        const source = 'A long line of text that continues beneath the formatting controls. '.repeat(28).trim();
         const f=await fixture(context,source);
         const field=f.root.closest('packdown-editor');
+        field.style.height='180px';
         const trigger=f.root.querySelector('[data-markdown-action=menu]');
+        const toolbar=f.root.querySelector('[data-markdown-toolbar]');
         const range=document.createRange();
         range.selectNodeContents(f.editor.querySelector('p'));
-        const lineRects=()=>JSON.stringify([...range.getClientRects()].map(rect=>[rect.x,rect.y,rect.width,rect.height]));
+        const lineRects=()=>[...range.getClientRects()];
         const settle=async()=>{
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
             await Promise.allSettled(f.root.getAnimations({subtree:true}).map(animation=>animation.finished));
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        };
+        const assertFloat=()=>{
+            const rect=toolbar.getBoundingClientRect(), spacer=getComputedStyle(f.editor,'::before');
+            equal(spacer.cssFloat,'right');
+            equal(Math.abs(parseFloat(spacer.width)-rect.width)<1,true);
+            equal(Math.abs(parseFloat(spacer.height)-rect.height)<1,true);
+            for(const line of lineRects().filter(line=>line.top<rect.bottom&&line.bottom>rect.top)) {
+                equal(line.right<=rect.left+1,true,'Text must not appear beneath toolbar: '+JSON.stringify({line:line.toJSON(),toolbar:rect.toJSON(),spacer: {width:spacer.width,height:spacer.height,marginTop:spacer.marginTop,marginRight:spacer.marginRight}}));
+            }
         };
         for (const width of ['600px','400px']) {
             field.style.width=width;
+            f.editor.scrollTop=0;
             await settle();
-            const corner=trigger.getBoundingClientRect();
-            const editorRect=f.editor.getBoundingClientRect();
-            equal(editorRect.top<=corner.top && editorRect.right>=corner.right,true);
-            const before=lineRects();
-            trigger.click();
-            await settle();
-            equal(lineRects(),before);
-            trigger.click();
-            await settle();
-            equal(lineRects(),before);
+            assertFloat();
+            const before=JSON.stringify(lineRects().map(rect=>[rect.x,rect.y,rect.width]));
+            trigger.click(); await settle(); assertFloat();
+            equal(JSON.stringify(lineRects().map(rect=>[rect.x,rect.y,rect.width]))!==before,true);
+            const top=toolbar.getBoundingClientRect().top, firstTop=lineRects()[0].top;
+            f.editor.scrollTop=80;
+            equal(f.editor.scrollTop>0,true);
+            equal(Math.abs(toolbar.getBoundingClientRect().top-top)<1,true);
+            equal(lineRects()[0].top<firstTop,true);
+            f.editor.scrollTop=0;
+            trigger.click(); await settle(); assertFloat();
         }
         equal(f.output.value,source);
         field.mode='markdown';
         const textarea=field.sourceEditor;
         const padding=getComputedStyle(textarea).padding;
-        trigger.click();
-        await settle();
+        trigger.click(); await settle();
         equal(getComputedStyle(textarea).padding,padding);
-        trigger.click();
-        await settle();
+        trigger.click(); await settle();
         equal(getComputedStyle(textarea).padding,padding);
     });
 

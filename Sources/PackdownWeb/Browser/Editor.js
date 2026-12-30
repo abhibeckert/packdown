@@ -200,6 +200,7 @@ export class PackdownEditor extends HTMLElement {
         if (this.root) {
             this.observeColorScheme();
             this.observeMenu();
+            this.observeToolbarSpace();
             return;
         }
         this.initialPreferences = this.readPreferences();
@@ -243,6 +244,17 @@ export class PackdownEditor extends HTMLElement {
                 background:transparent;
                 color:var(--markdown-content-color,inherit);
                 font:var(--markdown-content-font,inherit)
+            }
+            /* This invisible float occupies the toolbar's exact rectangle at
+               the start of the rich document. It scrolls with the document,
+               not the pinned toolbar, and never enters the editable DOM. */
+            packdown-editor [data-markdown-editor]::before {
+                content:"";float:right;pointer-events:none;
+                width:var(--markdown-toolbar-width,0px);
+                height:var(--markdown-toolbar-height,0px);
+                margin-top:calc(-1 * var(--markdown-toolbar-padding-top,0px));
+                margin-right:calc(-1 * var(--markdown-toolbar-padding-right,0px));
+                margin-left:.25rem;
             }
             /* Whitespace within paragraphs is editable content; whitespace between
                block elements is only HTML source formatting. */
@@ -391,8 +403,7 @@ export class PackdownEditor extends HTMLElement {
                 transition:padding-right var(--markdown-slide);
             }
             packdown-editor [data-markdown-menu][hidden] [data-markdown-menu-content] {padding-right:0}
-            /* A contextual second row belongs to the same attached toolbar.
-               It changes only the toolbar's height, never content geometry. */
+            /* A contextual second row belongs to the same attached toolbar. */
             packdown-editor :is([data-markdown-table-tools],[data-markdown-heading-tools]) {
                 display:flex;align-items:center;justify-content:stretch;width:100%;height:0;overflow:hidden;
                 transition:height var(--markdown-slide);box-sizing:border-box;contain:inline-size;
@@ -460,7 +471,8 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-list-width:var(--markdown-format-button-width);
                 --markdown-strike-count:0;
                 --markdown-indent-width:0px;
-                --markdown-format-width:calc((6 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width));
+                --markdown-group-gap:.25rem;
+                --markdown-format-width:calc((6 + var(--markdown-strike-count)) * var(--markdown-format-button-width) + var(--markdown-list-width) + var(--markdown-indent-width) + 3 * var(--markdown-group-gap));
                 width:var(--markdown-format-width);height:var(--markdown-toolbar-row-height);
                 transition:width var(--markdown-slide),height var(--markdown-slide);
             }
@@ -468,6 +480,8 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-strike-count:1;
             }
             packdown-editor [data-markdown-formatting] > button {flex:none;width:var(--markdown-format-button-width)}
+            packdown-editor [data-markdown-formatting] > button:is([data-markdown-action=bold],[data-markdown-action=image]) {margin-inline-start:var(--markdown-group-gap)}
+            packdown-editor [data-markdown-formatting] > button[data-markdown-action=table] {margin-inline-end:var(--markdown-group-gap)}
             /* Keep the contextual control in the same flex strip. Its actual
                hit area expands with the strip, moving B and I continuously. */
             packdown-editor [data-markdown-formatting]:has([data-markdown-action=indent]:not([inert])) {
@@ -693,7 +707,18 @@ export class PackdownEditor extends HTMLElement {
             <div data-markdown-menu role="toolbar" aria-label="Formatting tools" hidden>
                 <div data-markdown-menu-content>
                     <div data-markdown-actions inert>
-                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button><button type="button" data-markdown-action="link" aria-label="Link" aria-pressed="false" aria-expanded="false"></button><button type="button" data-markdown-action="image" aria-label="Image" aria-pressed="false" aria-expanded="false"></button><button type="button" data-markdown-action="heading" aria-label="Heading 2" aria-pressed="false"></button><button type="button" data-markdown-action="table" aria-label="Create table"></button><packdown-switch data-markdown-list label="List type"></packdown-switch><button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button><button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button></div>
+                        <div data-markdown-formatting>
+                            <button type="button" data-markdown-action="heading" aria-label="Heading 2" aria-pressed="false"></button>
+                            <packdown-switch data-markdown-list label="List type"></packdown-switch>
+                            <button type="button" data-markdown-action="outdent" aria-label="Decrease indentation" inert></button>
+                            <button type="button" data-markdown-action="indent" aria-label="Increase indentation" inert></button>
+                            <button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button>
+                            <button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button>
+                            <button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button>
+                            <button type="button" data-markdown-action="link" aria-label="Link" aria-pressed="false" aria-expanded="false"></button>
+                            <button type="button" data-markdown-action="image" aria-label="Image" aria-pressed="false" aria-expanded="false"></button>
+                            <button type="button" data-markdown-action="table" aria-label="Create table"></button>
+                        </div>
                         <packdown-switch data-markdown-mode label="Editor mode"></packdown-switch>
                     </div>
                 </div>
@@ -926,6 +951,7 @@ export class PackdownEditor extends HTMLElement {
         this.observeColorScheme();
         this.ready = this.initialize();
         this.observeMenu();
+        this.observeToolbarSpace();
     }
 
     disconnectedCallback() {
@@ -934,6 +960,30 @@ export class PackdownEditor extends HTMLElement {
         this.colorSchemeQuery = null;
         this.menuObserver?.disconnect();
         this.menuObserver = null;
+        this.toolbarObserver?.disconnect();
+        this.toolbarObserver = null;
+    }
+
+    observeToolbarSpace() {
+        if (this.toolbarObserver) return;
+        const toolbar = this.root.querySelector('[data-markdown-toolbar]');
+        const update = () => {
+            const rect = toolbar.getBoundingClientRect();
+            const padding = getComputedStyle(this.editor);
+            for (const [name, value] of [
+                ['width', rect.width + 'px'],
+                ['height', rect.height + 'px'],
+                ['padding-top', padding.paddingTop],
+                ['padding-right', padding.paddingRight],
+            ]) {
+                const property = '--markdown-toolbar-' + name;
+                if (this.root.style.getPropertyValue(property) !== value) this.root.style.setProperty(property,value);
+            }
+        };
+        this.toolbarObserver = new ResizeObserver(update);
+        this.toolbarObserver.observe(toolbar);
+        this.toolbarObserver.observe(this.editor);
+        update();
     }
 
     observeMenu() {

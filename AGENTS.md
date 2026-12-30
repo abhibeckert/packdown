@@ -30,7 +30,7 @@ Say no to what does not earn its place. Remove unnecessary complexity without sa
 
 - Prefer native text editing and neutral, themeable controls. Preserve a working source textarea if WASM fails.
 - No button hover effects. Support keyboard focus, reduced motion, touch, and clear selected/pressed/disabled states.
-- Formatting controls must not reflow content. Use SVG toolbar icons without runtime font dependencies. Hide strikethrough unless the selection has that style or just had it removed; no floating selection toolbar for now.
+- The pinned toolbar reserves its own space at the start of rich content using a scrollable right float; opening or closing may reflow the first few lines, not move the editor itself. Use SVG toolbar icons without runtime font dependencies. Hide strikethrough unless the selection has that style or just had it removed; no floating selection toolbar for now.
 - Remember presentation preferences locally or through a host adapter, never document content.
 
 ## Performance
