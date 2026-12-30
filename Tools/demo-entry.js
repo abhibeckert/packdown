@@ -7,7 +7,7 @@ import {renderMarkdown} from '../../packdown-js/packdown.mjs';
     const editor = document.createElement('packdown-editor');
     editor.id = 'editor';
     editor.setAttribute('label','Markdown');
-    editor.value = '## A little **Markdown**.\n\nOne line.  \nAnother line.';
+    editor.value = '## A little **Markdown**.\n\nOne *italic* line.  \nAnother ~~crossed-out~~ line with ***both***.';
     try {
         await init({module:wasm});
         editor.mountEditor = globalThis.packdownMount;

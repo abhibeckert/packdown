@@ -66,6 +66,168 @@ export function registerTests(test) {
         insert(' updated');
         equal(f.output.value, '# Title updated\n\n## Second **heading**\n\n###### Last\n\nBody. More');
     });
+    test('italic, bold italic, and strikethrough use only the attached toolbar', async context => {
+        const f = await fixture(context,'Plain *italic* ***both*** ~~strike~~');
+        const button = action => f.root.querySelector('[data-markdown-action='+action+']');
+        f.editor.focus(); button('menu').click();
+        const choose = (node,start,end) => {
+            select(node,start,end);
+            document.dispatchEvent(new Event('selectionchange'));
+        };
+        equal(f.editor.querySelector('em').textContent,'italic');
+        equal(f.editor.querySelector('em strong').textContent,'both');
+        equal(f.editor.querySelector('strike').textContent,'strike');
+        choose(f.editor.querySelector('p').firstChild,0,5);
+        equal(button('strikeThrough').inert,true);
+        equal(f.root.querySelector('[data-markdown-floating]'),null);
+        button('italic').click();
+        equal(f.output.value,'*Plain* *italic* ***both*** ~~strike~~');
+        choose(f.editor.querySelector('em strong').firstChild,0,4);
+        equal(button('bold').getAttribute('aria-pressed'),'true');
+        equal(button('italic').getAttribute('aria-pressed'),'true');
+        button('italic').click();
+        equal(f.editor.querySelector('em strong'),null);
+        equal(f.output.value,'*Plain* *italic* **both** ~~strike~~');
+        choose(f.editor.querySelector('strike').firstChild,0,6);
+        equal(button('strikeThrough').inert,false);
+        equal(button('strikeThrough').getAttribute('aria-pressed'),'true');
+        button('strikeThrough').click();
+        equal(f.output.value,'*Plain* *italic* **both** strike');
+        equal(button('strikeThrough').inert,false);
+        equal(button('strikeThrough').getAttribute('aria-pressed'),'false');
+        document.dispatchEvent(new Event('selectionchange'));
+        equal(button('strikeThrough').inert,false);
+        button('strikeThrough').click();
+        equal(f.output.value,'*Plain* *italic* **both** ~~strike~~');
+        button('strikeThrough').click();
+        equal(f.output.value,'*Plain* *italic* **both** strike');
+        document.execCommand('undo',false,'');
+        equal(f.output.value,'*Plain* *italic* **both** ~~strike~~');
+        document.execCommand('redo',false,'');
+        equal(f.output.value,'*Plain* *italic* **both** strike');
+    });
+    test('removed strike stays available until selection moves, typing begins or focus leaves', async context => {
+        const f=await fixture(context,'Plain ~~strike~~ and ~~other~~');
+        const button=f.root.querySelector('[data-markdown-action=strikeThrough]');
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        f.editor.focus();
+        const choose=(node,start,end=start)=>{
+            select(node,start,end); document.dispatchEvent(new Event('selectionchange'));
+        };
+        const remove=()=>{
+            choose(f.editor.querySelector('strike').firstChild,0,6);
+            button.click();
+            equal(button.inert,false);
+            equal(button.getAttribute('aria-pressed'),'false');
+        };
+        remove();
+        document.dispatchEvent(new Event('selectionchange'));
+        equal(button.inert,false);
+        const removed=window.getSelection().getRangeAt(0).cloneRange();
+        choose(f.editor.querySelector('strike').firstChild,0,5);
+        equal(button.getAttribute('aria-pressed'),'true');
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(removed);
+        document.dispatchEvent(new Event('selectionchange'));
+        equal(button.inert,true);
+        f.root.parentElement.value='Plain ~~strike~~';
+        remove();
+        insert('replacement');
+        equal(button.inert,true);
+        f.root.parentElement.value='Plain ~~strike~~';
+        remove();
+        const outside=document.createElement('input');
+        context.mount(outside); outside.focus();
+        equal(button.inert,true);
+    });
+    test('contextual strike button animates from zero width, sliding bold and italic together', async context => {
+        const f=prototype('Plain ~~strike~~');
+        f.field.style.width='600px';
+        context.mount(f.field); await f.mount();
+        const button=action=>f.root.querySelector('[data-markdown-action='+action+']');
+        const bold=button('bold'), italic=button('italic'), strike=button('strikeThrough');
+        const formatting=f.root.querySelector('[data-markdown-formatting]');
+        const rect=node=>node.getBoundingClientRect();
+        const near=(a,b)=>equal(Math.abs(a-b)<1,true);
+        const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const settle=async()=>{await frames();await Promise.allSettled(f.root.getAnimations({subtree:true}).map(a=>a.finished));};
+        const choose=(node,start,end)=>{select(node,start,end);document.dispatchEvent(new Event('selectionchange'));};
+        button('menu').click(); f.field.editor.focus();
+        const plain=f.field.editor.querySelector('p').firstChild, struck=f.field.editor.querySelector('strike').firstChild;
+        choose(plain,0,5); await settle();
+        const closedBold=rect(bold).left, closedItalic=rect(italic).left;
+        const fullWidth=rect(bold).width, initialWidth=rect(formatting).width;
+        equal(strike.inert,true); near(rect(strike).width,0);
+        const icon=strike.querySelector('svg'), line=icon.querySelector('path:last-child');
+        equal(line.getBBox().width,78);
+        equal(line.getBBox().height,12);
+        const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const transitionMidpoint=async()=>{
+            await frames();
+            const animations=[...formatting.getAnimations(),...strike.getAnimations()].filter(a=>a.transitionProperty==='width');
+            equal(animations.length,2);
+            for(const a of animations) { a.pause(); a.currentTime=a.effect.getTiming().duration/2; }
+            await frames();
+            const width=rect(strike).width;
+            equal(width>0 && width<fullWidth,true);
+            near(rect(formatting).width,initialWidth+width);
+            near(rect(bold).left,closedBold-width);
+            near(rect(italic).left,closedItalic-width);
+            for(const a of animations) a.finish();
+        };
+        choose(struck,0,6);
+        equal(strike.inert,false);
+        if(!reduced) await transitionMidpoint();
+        await settle();
+        near(rect(strike).width,fullWidth);
+        near(rect(bold).left,closedBold-fullWidth);
+        near(rect(italic).left,closedItalic-fullWidth);
+        choose(plain,0,5);
+        equal(strike.inert,true);
+        if(!reduced) await transitionMidpoint();
+        await settle();
+        near(rect(strike).width,0);
+        near(rect(bold).left,closedBold); near(rect(italic).left,closedItalic);
+    });
+    test('typing emphasis and strikethrough transforms syntax and preserves Markdown', async context => {
+        for (const [syntax,tag,expected] of [['*word*','em,i','*word*'],['***word***','em strong,em b,i strong,i b,strong em,strong i,b em,b i','***word***'],['~~word~~','strike,s,del','~~word~~']]) {
+            const f = await fixture(context,'Before ');
+            f.editor.focus(); select(f.editor.querySelector('p').firstChild,7);
+            for (const char of syntax) insert(char);
+            await new Promise(resolve=>setTimeout(resolve,40));
+            equal(f.editor.querySelector(tag)?.textContent,'word',syntax+' DOM: '+f.editor.innerHTML);
+            equal(f.output.value,'Before '+expected);
+        }
+    });
+    test('source toolbar toggles combined styles and reveals strikethrough only for its selection', async context => {
+        const f=prototype('Alpha ***Beta*** ~~Gamma~~');
+        context.mount(f.field); await f.mount();
+        f.field.mode='markdown';
+        const button=action=>f.root.querySelector('[data-markdown-action='+action+']');
+        const textarea=f.field.sourceEditor;
+        button('menu').click();
+        textarea.setSelectionRange(9,13);
+        textarea.dispatchEvent(new Event('select'));
+        equal(button('bold').getAttribute('aria-pressed'),'true');
+        equal(button('italic').getAttribute('aria-pressed'),'true');
+        button('italic').click();
+        equal(f.field.value,'Alpha **Beta** ~~Gamma~~');
+        textarea.setSelectionRange(17,22);
+        textarea.dispatchEvent(new Event('select'));
+        equal(button('strikeThrough').inert,false);
+        button('strikeThrough').click();
+        equal(f.field.value,'Alpha **Beta** Gamma');
+        equal(button('strikeThrough').inert,false);
+        equal(button('strikeThrough').getAttribute('aria-pressed'),'false');
+        textarea.dispatchEvent(new Event('select'));
+        equal(button('strikeThrough').inert,false);
+        button('strikeThrough').click();
+        equal(f.field.value,'Alpha **Beta** ~~Gamma~~');
+        button('strikeThrough').click();
+        textarea.setSelectionRange(0,0);
+        textarea.dispatchEvent(new Event('selectionchange'));
+        equal(button('strikeThrough').inert,true);
+    });
     test('paragraph spacing ignores formatting newlines and preserves editable spaces', async context => {
         const source = 'First  paragraph.\n\nSecond paragraph.';
         const f = await fixture(context,source);
@@ -129,7 +291,6 @@ export function registerTests(test) {
         trigger.click();
         const bold=f.root.querySelector('[data-markdown-menu] [data-markdown-action=bold]');
         const icon=bold.querySelector('svg');
-        const floating=f.root.querySelector('[data-markdown-floating] button');
         const toolbar=f.root.querySelector('[data-markdown-toolbar]');
         const pressed=()=>bold.getAttribute('aria-pressed');
         const box=()=>JSON.stringify(bold.getBoundingClientRect().toJSON());
@@ -153,7 +314,7 @@ export function registerTests(test) {
         equal(getComputedStyle(bold,'::before').transitionDuration,expectedDuration);
         changeSelection(strong,0,4); await settle();
         equal(pressed(),'true');
-        equal(floating.getAttribute('aria-pressed'),'true');
+        equal(f.root.querySelector('[data-markdown-floating]'),null);
         equal(getComputedStyle(bold,'::before').opacity,'1');
         equal(getComputedStyle(icon).color,getComputedStyle(toolbar).backgroundColor);
         equal(box(),before);
@@ -167,7 +328,7 @@ export function registerTests(test) {
         equal(f.field.value,'Plain **bold** text');
     });
 
-    test('typing paired bold markers applies formatting, and the floating toolbar can remove it', async context => {
+    test('typing paired bold markers applies formatting, and the attached toolbar can remove it', async context => {
         const f = await fixture(context,'Before ');
         f.editor.focus(); select(f.editor.querySelector('p').firstChild,7);
         // Individual native insertions trigger the same input events as typing.
@@ -178,9 +339,9 @@ export function registerTests(test) {
         const word=f.editor.querySelector('strong,b').firstChild;
         select(word,0,4);
         document.dispatchEvent(new Event('selectionchange'));
-        const floating=f.root.querySelector('[data-markdown-floating]');
-        equal(floating.hidden,false);
-        floating.querySelector('button').click();
+        equal(f.root.querySelector('[data-markdown-floating]'),null);
+        f.root.querySelector('[data-markdown-action=menu]').click();
+        f.root.querySelector('[data-markdown-action=bold]').click();
         equal(f.output.value,'Before word');
     });
 
@@ -544,7 +705,7 @@ export function registerTests(test) {
         equal(Math.abs(aaInk.top-mdInk.top)<.1,true);
         equal(Math.abs(aaInk.height-mdInk.height)<.1,true);
         const boldButtons=[...f.root.querySelectorAll('[data-markdown-action=bold]')];
-        equal(boldButtons.length,2);
+        equal(boldButtons.length,1);
         for (const button of boldButtons) {
             const icon=button.querySelector('svg[data-markdown-bold-icon]');
             equal(icon.getAttribute('viewBox'),'0 0 62.11 68');
@@ -553,7 +714,6 @@ export function registerTests(test) {
             equal(icon.getAttribute('aria-hidden'),'true');
             equal(Math.abs(parseFloat(getComputedStyle(icon).height)-mdInk.height)<.1,true);
         }
-        equal(boldButtons[0].querySelector('path').getAttribute('d'),boldButtons[1].querySelector('path').getAttribute('d'));
     });
 
     test('collapsed mode segment expands by sliding real controls with no fades and a right-anchored hit area', async context => {
@@ -643,7 +803,7 @@ export function registerTests(test) {
                     near(rect(formatting).top,rect(sw).bottom);
                     near(rect(toolbar).height,2*rect(trigger).height);
                 } else {
-                    near(rect(bold).right,rect(sw).left);
+                    near(rect(formatting).right,rect(sw).left);
                     near(rect(toolbar).height,rect(trigger).height);
                 }
                 trigger.click();

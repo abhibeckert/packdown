@@ -18,7 +18,7 @@ import PackdownCore
         root.packdownOriginalMarkdown = .string(JSString(source))
         root.packdownOriginalHTML = .string(JSString(html))
         output.value = .string(JSString(source))
-        editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : html))
+        editor.innerHTML = .string(JSString(html.isEmpty ? "<p><br></p>" : editableHTML(html)))
         // The caller selects the content presentation; this is not Markdown
         // syntax or a style taken from the document itself.
         if let theme = options.object?.theme.string {
@@ -33,15 +33,23 @@ import PackdownCore
         _ = root.addEventListener?("click", click)
         _ = root.addEventListener?("mousedown", preserveSelection)
         _ = root.addEventListener?("paste", paste)
-        _ = root.addEventListener?("focusout", focusout)
         if !observingSelection {
             _ = document.addEventListener?("selectionchange", selectionChanged)
-            _ = document.addEventListener?("pointerdown", outside)
             observingSelection = true
         }
         root.dataset.markdownState = .string("ready")
         _ = root.classList.object?.remove?("wasm-loading")
         _ = root.removeAttribute?("aria-busy")
+    }
+
+    // The browser's native strikeThrough command cannot remove semantic DEL.
+    // Use its editing element only in the DOM; Packdown still renders DEL.
+    private static func editableHTML(_ html: String) -> String {
+        html.split(separator: "<", omittingEmptySubsequences: false).map { part in
+            if part.hasPrefix("del>") { return "strike>" + part.dropFirst(4) }
+            if part.hasPrefix("/del>") { return "/strike>" + part.dropFirst(5) }
+            return String(part)
+        }.joined(separator: "<")
     }
 
     private static func element(_ root: JSObject, _ selector: String) -> JSObject? {
@@ -56,25 +64,25 @@ import PackdownCore
     private static let input = JSClosure { args in
         guard let (root, event) = rootForEvent(args), let editor = element(root, "[data-markdown-editor]"),
               let target = event.target.object, editor.contains?(target).boolean == true else { return .undefined }
-        if event.inputType.string == "insertText", event.data.string == "*" {
+        if event.inputType.string == "insertText", ["*", "_", "~"].contains(event.data.string ?? "") {
             // execCommand cannot be called recursively from its input event.
             // Schedule after native typing finishes its undo transaction.
             _ = JSObject.global.setTimeout?(typedRule, 0, root)
         }
-        sync(root)
+        sync(root); updateFormats(root)
         return .undefined
     }
 
     private static let typedRule = JSClosure { args in
         guard let root = args.first?.object, root.isConnected.boolean == true else { return .undefined }
-        applyTypedBold(root)
-        sync(root)
+        applyTypedFormat(root)
+        sync(root); updateFormats(root)
         return .undefined
     }
 
-    /// MVP input rule: a completed **word** becomes a strong span using
-    /// browser-native editing commands (the replacement participates in undo).
-    private static func applyTypedBold(_ root: JSObject) {
+    /// Convert completed inline syntax using the same parser as the renderer.
+    /// Native replacement participates in the browser's undo history.
+    private static func applyTypedFormat(_ root: JSObject) {
         guard root.packdownApplyingRule.boolean != true,
               let editor = element(root, "[data-markdown-editor]"),
               let selection = JSObject.global.getSelection?().object,
@@ -82,31 +90,35 @@ import PackdownCore
               node.nodeType.number == 3, editor.contains?(node).boolean == true,
               let text = node.nodeValue.string, let rawOffset = selection.anchorOffset.number else { return }
         let offset = Int(rawOffset)
-        guard offset <= text.utf16.count, offset >= 4 else { return }
+        guard offset <= text.utf16.count, offset >= 3 else { return }
         let end = String.Index(utf16Offset: offset, in: text)
         let prefix = Array(text[..<end])
-        guard prefix.suffix(2) == ["*", "*"], prefix.count > 4 else { return }
-        var start = prefix.count - 4
+        guard let marker = prefix.last, ["*", "_", "~"].contains(marker) else { return }
+        let length = prefix.reversed().prefix(while: { $0 == marker }).count
+        guard (marker == "~" ? length == 2 : length <= 3), prefix.count > 2 * length else { return }
+        var start = prefix.count - length - 1
         while start >= 0 {
-            if prefix[start] == "*", prefix[start + 1] == "*",
-               (start == 0 || (prefix[start - 1] != "\\" && prefix[start - 1] != "*")) {
+            if prefix[start] == marker,
+               (start == 0 || (prefix[start - 1] != "\\" && prefix[start - 1] != marker)) {
                 let candidate = String(prefix[start...])
                 let parsed = MarkdownParser.parse(candidate)
-                guard parsed.blocks.count == 1, parsed.blocks[0].inlines.count == 1,
-                      case .text(_, bold: true) = parsed.blocks[0].inlines[0],
-                      let range = document.createRange?().object else { return }
-                root.packdownApplyingRule = .boolean(true)
-                _ = range.setStart?(node, offset - candidate.utf16.count)
-                _ = range.setEnd?(node, offset)
-                _ = selection.removeAllRanges?()
-                _ = selection.addRange?(range)
-                // HTML originates only from the restricted, escaping Swift renderer.
-                _ = document.execCommand?("insertHTML", false, String(parsed.html.dropFirst(3).dropLast(4)))
-                if document.queryCommandState?("bold").boolean == true {
-                    _ = document.execCommand?("bold", false, "")
+                if parsed.blocks.count == 1, parsed.blocks[0].inlines.count == 1,
+                   case .text(_, let style) = parsed.blocks[0].inlines[0], !style.isEmpty,
+                   let range = document.createRange?().object {
+                    root.packdownApplyingRule = .boolean(true)
+                    _ = range.setStart?(node, offset - candidate.utf16.count)
+                    _ = range.setEnd?(node, offset)
+                    _ = selection.removeAllRanges?()
+                    _ = selection.addRange?(range)
+                    _ = document.execCommand?("insertHTML", false, editableHTML(String(parsed.html.dropFirst(3).dropLast(4))))
+                    for (format, command) in [(MarkdownStyle.bold, "bold"), (.italic, "italic"), (.strikethrough, "strikeThrough")] {
+                        if style.contains(format), document.queryCommandState?(command).boolean == true {
+                            _ = document.execCommand?(command, false, "")
+                        }
+                    }
+                    root.packdownApplyingRule = .boolean(false)
+                    return
                 }
-                root.packdownApplyingRule = .boolean(false)
-                return
             }
             start -= 1
         }
@@ -120,7 +132,7 @@ import PackdownCore
             if target.closest?("[data-markdown-menu]").object != nil {
                 _ = element(root, "[data-markdown-action=menu]")?.focus?()
             }
-            closeMenu(root); hideFloating(root)
+            closeMenu(root)
             return .undefined
         }
         guard let editor = element(root, "[data-markdown-editor]"), editor.contains?(target).boolean == true else { return .undefined }
@@ -129,8 +141,11 @@ import PackdownCore
             _ = document.execCommand?("defaultParagraphSeparator", false, "p")
             _ = document.execCommand?(event.shiftKey.boolean == true ? "insertLineBreak" : "insertParagraph", false, "")
             sync(root)
-        } else if key.lowercased() == "b", event.metaKey.boolean == true || event.ctrlKey.boolean == true {
-            _ = event.preventDefault?(); toggleBold(root)
+        } else if event.metaKey.boolean == true || event.ctrlKey.boolean == true {
+            if key.lowercased() == "b" || key.lowercased() == "i" {
+                _ = event.preventDefault?()
+                toggleFormat(root, key.lowercased() == "b" ? "bold" : "italic")
+            }
         }
         return .undefined
     }
@@ -153,8 +168,8 @@ import PackdownCore
                 menu.hidden = .boolean(!open)
                 _ = button.setAttribute?("aria-expanded", open ? "true" : "false")
             }
-        case "bold":
-            toggleBold(root)
+        case "bold", "italic", "strikeThrough":
+            if let command = button.dataset.markdownAction.string { toggleFormat(root, command) }
         default: break
         }
         return .undefined
@@ -171,19 +186,15 @@ import PackdownCore
         return .undefined
     }
 
-    private static let focusout = JSClosure { args in
-        guard let (root, event) = rootForEvent(args) else { return .undefined }
-        if let related = event.relatedTarget.object, root.contains?(related).boolean == true { return .undefined }
-        hideFloating(root)
-        return .undefined
-    }
-
-    private static func toggleBold(_ root: JSObject) {
-        guard let editor = element(root, "[data-markdown-editor]") else { return }
+    private static func toggleFormat(_ root: JSObject, _ command: String) {
+        guard let editor = element(root, "[data-markdown-editor]"), editor.contentEditable.string == "true" else { return }
         _ = editor.focus?()
+        let removing = document.queryCommandState?(command).boolean == true
+        _ = root.packdownBeginFormat?(command, removing)
         _ = document.execCommand?("styleWithCSS", false, false)
-        _ = document.execCommand?("bold", false, "")
-        sync(root); updateFloating(root)
+        _ = document.execCommand?(command, false, "")
+        _ = root.packdownEndFormat?()
+        sync(root); updateFormats(root)
     }
 
     private static func closeMenu(_ root: JSObject) {
@@ -191,66 +202,31 @@ import PackdownCore
         _ = element(root, "[data-markdown-action=menu]")?.setAttribute?("aria-expanded", "false")
     }
 
-    private static func hideFloating(_ root: JSObject) {
-        element(root, "[data-markdown-floating]")?.hidden = .boolean(true)
-    }
-
-    private static let outside = JSClosure { args in
-        let target = args.first?.object?.target.object
-        if let roots = document.querySelectorAll?("[data-component=packdown-editor]").object {
-            for i in 0..<Int(roots.length.number ?? 0) {
-                guard let root = roots[i].object else { continue }
-                if let target, root.contains?(target).boolean == true { continue }
-                hideFloating(root)
-            }
-        }
-        return .undefined
-    }
-
     private static let selectionChanged = JSClosure { _ in
         if let roots = document.querySelectorAll?("[data-component=packdown-editor]").object {
             for i in 0..<Int(roots.length.number ?? 0) {
-                if let root = roots[i].object { updateFloating(root) }
+                if let root = roots[i].object { updateFormats(root) }
             }
         }
         return .undefined
     }
 
-    private static func setBoldPressed(_ root: JSObject, _ bold: Bool) {
-        if let buttons = root.querySelectorAll?("[data-markdown-action=bold]").object {
-            for i in 0..<Int(buttons.length.number ?? 0) {
-                _ = buttons[i].object?.setAttribute?("aria-pressed", bold ? "true" : "false")
+    private static func updateFormats(_ root: JSObject) {
+        guard root.dataset.editorMode.string != "markdown",
+              let editor = element(root, "[data-markdown-editor]") else { return }
+        let selection = JSObject.global.getSelection?().object
+        let inside = selection?.anchorNode.object.map { editor.contains?($0).boolean == true } == true &&
+            selection?.focusNode.object.map { editor.contains?($0).boolean == true } == true
+        for command in ["bold", "italic", "strikeThrough"] {
+            guard let button = element(root, "[data-markdown-action=\(command)]") else { continue }
+            let active = inside && document.queryCommandState?(command).boolean == true
+            let mixed = inside && document.queryCommandIndeterm?(command).boolean == true
+            _ = button.setAttribute?("aria-pressed", active ? "true" : (mixed ? "mixed" : "false"))
+            if command == "strikeThrough" {
+                let retained = root.packdownKeepStrike?().boolean == true
+                button.inert = .boolean(!active && !mixed && !retained)
             }
         }
-    }
-
-    private static func updateFloating(_ root: JSObject) {
-        guard root.dataset.editorMode.string != "markdown" else {
-            hideFloating(root); return
-        }
-        guard let editor = element(root, "[data-markdown-editor]"),
-              let selection = JSObject.global.getSelection?().object,
-              let anchor = selection.anchorNode.object, let focus = selection.focusNode.object,
-              editor.contains?(anchor).boolean == true, editor.contains?(focus).boolean == true else {
-            setBoldPressed(root, false)
-            hideFloating(root); return
-        }
-        // The persistent toolbar reflects the caret as well as a selection.
-        setBoldPressed(root, document.queryCommandState?("bold").boolean == true)
-        guard selection.isCollapsed.boolean == false,
-              let floating = element(root, "[data-markdown-floating]"),
-              let range = selection.getRangeAt?(0).object,
-              let rect = range.getBoundingClientRect?().object else {
-            hideFloating(root); return
-        }
-        floating.hidden = .boolean(false)
-        let width = floating.offsetWidth.number ?? 45
-        let height = floating.offsetHeight.number ?? 32
-        let viewWidth = JSObject.global.innerWidth.number ?? 1000
-        let left = max(4, min(viewWidth - width - 4, (rect.left.number ?? 0) + ((rect.width.number ?? 0) - width) / 2))
-        let top = (rect.top.number ?? 0) - height - 8
-        floating.style.left = .string(JSString("\(left)px"))
-        floating.style.top = .string(JSString("\(top >= 4 ? top : (rect.bottom.number ?? 0) + 8)px"))
     }
 
     /// Convert only the supported semantic DOM into the portable document.
@@ -284,7 +260,7 @@ import PackdownCore
                 current.removeAll(keepingCapacity: true)
             }
         }
-        func walk(_ node: JSObject, bold: Bool) {
+        func walk(_ node: JSObject, style: MarkdownStyle) {
             if node.nodeType.number == 3 {
                 if let text = node.nodeValue.string, !text.isEmpty {
                     // With pre-wrap, native contenteditable can insert an
@@ -292,24 +268,31 @@ import PackdownCore
                     // Initial Markdown soft breaks were rendered as spaces.
                     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
                     for (index, line) in lines.enumerated() {
-                        if index > 0 { current.append(.hardBreak(bold: bold)) }
-                        if !line.isEmpty { current.append(.text(String(line), bold: bold)) }
+                        if index > 0 { current.append(.hardBreak(style: style)) }
+                        if !line.isEmpty { current.append(.text(String(line), style: style)) }
                     }
                 }
                 return
             }
             guard node.nodeType.number == 1 else { return }
             let tag = node.nodeName.string ?? ""
-            if tag == "BR" { current.append(.hardBreak(bold: bold)); return }
+            if tag == "BR" { current.append(.hardBreak(style: style)); return }
             let headingLevel = tag.count == 2 && tag.first == "H" ? Int(tag.dropFirst()) : nil
             let kind: MarkdownBlock.Kind = headingLevel.flatMap { (1...6).contains($0) ? .heading($0) : nil } ?? .paragraph
             let block = tag == "P" || tag == "DIV" || kind != .paragraph
             if block { flush() }
-            let strong = bold || tag == "B" || tag == "STRONG" || node.style.object?.fontWeight.string == "bold" ||
-                node.style.object?.fontWeight.string == "700"
+            var formats = style
+            if tag == "B" || tag == "STRONG" || node.style.object?.fontWeight.string == "bold" ||
+                node.style.object?.fontWeight.string == "700" { formats.insert(.bold) }
+            if tag == "I" || tag == "EM" || node.style.object?.fontStyle.string == "italic" { formats.insert(.italic) }
+            if tag == "S" || tag == "STRIKE" || tag == "DEL" ||
+                node.style.object?.textDecorationLine.string?.split(separator: " ").contains("line-through") == true { formats.insert(.strikethrough) }
+            // Native commands may explicitly cancel inherited formatting.
+            if node.style.object?.fontWeight.string == "normal" { formats.remove(.bold) }
+            if node.style.object?.fontStyle.string == "normal" { formats.remove(.italic) }
             if let children = node.childNodes.object {
                 for i in 0..<Int(children.length.number ?? 0) {
-                    if let child = children[i].object { walk(child, bold: strong) }
+                    if let child = children[i].object { walk(child, style: formats) }
                 }
             }
             if block { flush(true, kind: kind) }
@@ -322,7 +305,7 @@ import PackdownCore
                     if node.nodeType.number == 3, node.nodeValue.string == "\n",
                        node.previousSibling.object?.nodeType.number == 1,
                        node.nextSibling.object?.nodeType.number == 1 { continue }
-                    walk(node, bold: false)
+                    walk(node, style: [])
                 }
             }
         }

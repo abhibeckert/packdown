@@ -30,18 +30,29 @@ function modeIcon(mode) {
 
 // The Bold action is outlined from Gill Sans Bold at the same 68-unit
 // cap height as the Aa and Markdown artwork. No runtime font is required.
-function boldIcon() {
+function formatIcon(action) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns,'svg');
-    svg.setAttribute('data-markdown-bold-icon','');
-    svg.setAttribute('viewBox','0 0 62.11 68');
+    svg.setAttribute('data-markdown-format-icon','');
+    if (action === 'bold') svg.setAttribute('data-markdown-bold-icon','');
+    svg.setAttribute('viewBox',action === 'italic' ? '0 0 27.38 68' : action === 'strikeThrough' ? '0 0 78 68' : '0 0 62.11 68');
     svg.setAttribute('aria-hidden','true');
     svg.setAttribute('focusable','false');
     const path = document.createElementNS(ns,'path');
     path.setAttribute('fill','currentColor');
-    path.setAttribute('fill-rule','evenodd');
-    path.setAttribute('d','M62.11 48.72Q62.11 57.5 56.1 62.75Q50.09 68 39.3 68H0V0H32.87Q39.25 0 43.98 1.23Q48.72 2.45 51.61 4.59Q54.51 6.72 55.93 9.62Q57.35 12.51 57.35 15.95Q57.35 19.67 55.88 22.84Q54.41 26 52.23 28.04Q50.04 30.08 47.84 30.91Q54.8 33.66 58.46 37.85Q62.11 42.05 62.11 48.72Z M38.17 19.58Q38.17 14.67 34.93 13.05Q31.69 11.43 24.83 11.43H20.51V27.72H24.92Q31.94 27.72 35.05 26.1Q38.17 24.48 38.17 19.58Z M41.51 47.88Q41.51 39.15 28.85 39.15H20.51V56.57H28.85Q41.51 56.57 41.51 47.88Z');
-    svg.append(path);
+    path.setAttribute('fill-rule',action === 'strikeThrough' ? 'nonzero' : 'evenodd');
+    path.setAttribute('d',action === 'italic'
+        ? 'M27.38 0L17.29 68H0L9.99 0Z'
+        : action === 'strikeThrough'
+        ? 'M54.88 48.81Q54.88 55.14 51.64 59.77Q48.40 64.40 42.60 66.86Q36.81 69.32 29.31 69.32Q27.21 69.32 24.17 69.05Q21.12 68.78 16.08 67.56Q11.04 66.34 5.58 63.96L5.58 47.40Q10.70 50.56 15.64 52.66Q20.59 54.75 26.24 54.75Q31.45 54.75 32.98 53.02Q34.52 51.29 34.52 49.78Q34.52 47.05 31.89 45.18Q29.26 43.30 24.24 41.31Q18.69 38.97 14.50 36.22Q10.31 33.46 7.65 29.32Q5 25.18 5 19.53Q5 14.08 7.68 9.67Q10.36 5.26 15.86 2.63Q21.37 0 29.31 0Q34.96 0 39.76 1.10Q44.55 2.19 47.67 3.56Q50.79 4.92 51.96 5.70L51.96 21.53Q47.82 18.56 42.73 16.22Q37.64 13.88 31.84 13.88Q28.04 13.88 26.34 15.34Q24.63 16.81 24.63 18.95Q24.63 20.95 26.34 22.41Q28.04 23.87 32.42 25.96Q40.22 29.62 44.89 32.54Q49.57 35.46 52.22 39.29Q54.88 43.11 54.88 48.81Z'
+        : 'M62.11 48.72Q62.11 57.5 56.1 62.75Q50.09 68 39.3 68H0V0H32.87Q39.25 0 43.98 1.23Q48.72 2.45 51.61 4.59Q54.51 6.72 55.93 9.62Q57.35 12.51 57.35 15.95Q57.35 19.67 55.88 22.84Q54.41 26 52.23 28.04Q50.04 30.08 47.84 30.91Q54.8 33.66 58.46 37.85Q62.11 42.05 62.11 48.72Z M38.17 19.58Q38.17 14.67 34.93 13.05Q31.69 11.43 24.83 11.43H20.51V27.72H24.92Q31.94 27.72 35.05 26.1Q38.17 24.48 38.17 19.58Z M41.51 47.88Q41.51 39.15 28.85 39.15H20.51V56.57H28.85Q41.51 56.57 41.51 47.88Z');
+    if (action === 'strikeThrough') {
+        path.setAttribute('transform','translate(9 0) scale(1 .981)');
+        const line = document.createElementNS(ns,'path');
+        line.setAttribute('fill','currentColor');
+        line.setAttribute('d','M0 28H78V40H0Z');
+        svg.append(path,line);
+    } else svg.append(path);
     return svg;
 }
 
@@ -129,7 +140,7 @@ export class PackdownEditor extends HTMLElement {
                 --markdown-collapsed-width:calc(var(--markdown-mark-width) + 2 * var(--markdown-switch-gutter));
                 --markdown-close-width:1.9rem;
                 --markdown-segment-width:calc(var(--markdown-segment-ink) + var(--markdown-switch-gutter));
-                --markdown-format-width:calc(62.11 * var(--markdown-mark-unit) + 1.6rem);
+                --markdown-format-button-width:calc(62.11 * var(--markdown-mark-unit) + 1.6rem);
                 --markdown-slide-duration:200ms;
                 --markdown-slide:var(--markdown-slide-duration) ease;
                 position:absolute;top:0;right:0;z-index:2;
@@ -206,10 +217,20 @@ export class PackdownEditor extends HTMLElement {
             }
             packdown-editor [data-markdown-formatting] {
                 display:flex;justify-content:flex-end;flex:none;overflow:hidden;
+                --markdown-format-width:calc(2 * var(--markdown-format-button-width));
                 width:var(--markdown-format-width);height:var(--markdown-toolbar-row-height);
                 transition:width var(--markdown-slide),height var(--markdown-slide);
             }
-            packdown-editor [data-markdown-formatting] > button {flex:none;width:var(--markdown-format-width)}
+            packdown-editor [data-markdown-formatting]:has([data-markdown-action=strikeThrough]:not([inert])) {
+                --markdown-format-width:calc(3 * var(--markdown-format-button-width));
+            }
+            packdown-editor [data-markdown-formatting] > button {flex:none;width:var(--markdown-format-button-width)}
+            /* Keep the contextual control in the same flex strip. Its actual
+               hit area expands with the strip, moving B and I continuously. */
+            packdown-editor [data-markdown-formatting] > button[data-markdown-action=strikeThrough] {
+                padding:0;overflow:hidden;transition:width var(--markdown-slide);
+            }
+            packdown-editor [data-markdown-formatting] > button[data-markdown-action=strikeThrough][inert] {width:0}
             packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:0}
             packdown-editor [data-markdown-mode] {
 
@@ -303,57 +324,46 @@ export class PackdownEditor extends HTMLElement {
                 box-sizing:border-box;border:var(--markdown-frame-stroke) solid currentColor;
                 border-radius:var(--markdown-frame-radius);
             }
-            packdown-editor [data-markdown-floating] {
-                --markdown-toolbar-surface:var(--markdown-floating-background,ButtonFace);
-                position:fixed;background:var(--markdown-toolbar-surface);color:var(--markdown-toolbar-color,ButtonText);
-                padding:.3rem;border:1px solid var(--markdown-floating-border,currentColor);border-radius:.5rem;z-index:3
-            }
-            packdown-editor [data-markdown-bold-icon] {
+            packdown-editor [data-markdown-format-icon] {
                 display:block;flex:none;pointer-events:none;
-                width:calc(62.11 * var(--markdown-mark-unit));
-                height:calc(68 * var(--markdown-mark-unit));
+                width:auto;height:calc(68 * var(--markdown-mark-unit));
             }
-            packdown-editor [data-markdown-floating] button {
-                display:inline-flex;align-items:center;justify-content:center;
-                width:calc(128 * var(--markdown-mark-unit) + .75rem);
-                height:calc(128 * var(--markdown-mark-unit) + .75rem);
-                border:0;background:transparent;color:inherit;padding:0;
-            }
-            packdown-editor [data-markdown-action=bold] {position:relative;isolation:isolate}
-            packdown-editor [data-markdown-action=bold]::before {
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough]) {position:relative;isolation:isolate}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])::before {
                 content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
                 width:calc(128 * var(--markdown-mark-unit));height:calc(128 * var(--markdown-mark-unit));
                 border-radius:calc(15 * var(--markdown-mark-unit));
                 background:var(--markdown-toolbar-color,ButtonText);
                 opacity:0;z-index:-1;pointer-events:none;transition:opacity 120ms ease;
             }
-            packdown-editor [data-markdown-action=bold] > svg {transition:color 120ms ease}
-            packdown-editor [data-markdown-action=bold][aria-pressed=true]::before {opacity:1}
-            packdown-editor [data-markdown-action=bold][aria-pressed=true] > svg {
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough]) > svg {transition:color 120ms ease}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])[aria-pressed=true]::before {opacity:1}
+            packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])[aria-pressed=true] > svg {
                 color:var(--markdown-toolbar-selected-color,var(--markdown-toolbar-surface));
             }
             @container (max-width: 420px) {
                 packdown-editor [data-markdown-actions] {flex-direction:column-reverse;align-items:flex-end}
                 packdown-editor [data-markdown-formatting] {width:var(--markdown-format-width)}
-                packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:var(--markdown-format-width);height:0}
+                packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:0;height:0}
                 packdown-editor [data-markdown-chevron] {transform:rotate(-90deg)}
                 packdown-editor [aria-expanded=false] > [data-markdown-chevron] {transform:translateX(var(--markdown-collapsed-width)) rotate(-90deg)}
             }
             @media (max-width:640px) {
                 packdown-editor [data-markdown-actions] {flex-direction:column-reverse;align-items:flex-end}
                 packdown-editor [data-markdown-formatting] {width:var(--markdown-format-width)}
-                packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:var(--markdown-format-width);height:0}
+                packdown-editor [data-markdown-menu][hidden] [data-markdown-formatting] {width:0;height:0}
                 packdown-editor [data-markdown-chevron] {transform:rotate(-90deg)}
                 packdown-editor [aria-expanded=false] > [data-markdown-chevron] {transform:translateX(var(--markdown-collapsed-width)) rotate(-90deg)}
             }
             @media (prefers-reduced-motion:reduce) {
                 packdown-editor :is([data-markdown-menu-content],[data-markdown-chevron],[data-markdown-formatting],[data-markdown-action=menu],[data-markdown-mode] > button),
                 packdown-editor [data-markdown-toolbar] button[data-markdown-action=menu],
+                packdown-editor [data-markdown-formatting] > button[data-markdown-action=strikeThrough],
                 packdown-editor [data-markdown-mode-highlight],
                 packdown-editor [data-mode-copy],
                 packdown-editor [data-markdown-mode] > button::after,
-                packdown-editor [data-markdown-action=bold]::before,
-                packdown-editor [data-markdown-action=bold] > svg {transition:none}
+                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough])::before,
+                packdown-editor :is([data-markdown-action=bold],[data-markdown-action=italic],[data-markdown-action=strikeThrough]) > svg {transition:none}
             }
             packdown-editor textarea[data-markdown-source] {
                 display:block;box-sizing:border-box;width:100%;flex:1 1 auto;min-height:6em;
@@ -363,7 +373,6 @@ export class PackdownEditor extends HTMLElement {
                 color:var(--markdown-content-color,inherit);
                 font:1em/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
             }
-            packdown-editor [data-editor-mode=markdown] [data-markdown-floating] {display:none!important}
             packdown-editor [hidden]:not([data-markdown-menu]) {display:none!important}
             packdown-editor > textarea {
                 display:block;width:100%;height:100%;min-height:9em;box-sizing:border-box;resize:none;
@@ -379,7 +388,7 @@ export class PackdownEditor extends HTMLElement {
             <div data-markdown-menu role="toolbar" aria-label="Formatting tools" hidden>
                 <div data-markdown-menu-content>
                     <div data-markdown-actions inert>
-                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button></div>
+                        <div data-markdown-formatting><button type="button" data-markdown-action="bold" aria-label="Bold" aria-pressed="false"></button><button type="button" data-markdown-action="italic" aria-label="Italic" aria-pressed="false"></button><button type="button" data-markdown-action="strikeThrough" aria-label="Strikethrough" aria-pressed="false" inert></button></div>
                         <packdown-switch data-markdown-mode label="Editor mode"></packdown-switch>
                     </div>
                 </div>
@@ -387,13 +396,25 @@ export class PackdownEditor extends HTMLElement {
         </div>
         <div data-markdown-editor></div>
         <textarea data-markdown-source aria-label="Markdown source" spellcheck="false" hidden></textarea>
-        <div data-markdown-floating role="toolbar" aria-label="Selection formatting" hidden><button type="button" data-markdown-action="bold" aria-label="Bold selection" aria-pressed="false"></button></div>
         <textarea data-markdown-output hidden></textarea>`;
         this.editor = this.root.querySelector('[data-markdown-editor]');
         this.sourceEditor = this.root.querySelector('[data-markdown-source]');
         this.modeSwitch = this.root.querySelector('[data-markdown-mode]');
-        for (const button of this.root.querySelectorAll('[data-markdown-action=bold]')) {
-            button.append(boldIcon());
+        // Swift and source-mode commands share the same transient selection
+        // state. It is not a preference and never affects the document.
+        this.root.packdownBeginFormat = (action, removing) => this.beginFormat(action, removing);
+        this.root.packdownEndFormat = () => this.endFormat();
+        this.root.packdownKeepStrike = () => this.keepStrikeSelection();
+        this.root.addEventListener('input', event => {
+            if ([this.editor,this.sourceEditor].includes(event.target) && !this.strikeRetention?.pending) {
+                this.clearStrikeRetention();
+            }
+        },true);
+        for (const content of [this.editor,this.sourceEditor]) {
+            content.addEventListener('blur',()=>this.clearStrikeRetention());
+        }
+        for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
+            button.append(formatIcon(button.dataset.markdownAction));
         }
         this.modeSwitch.options = [
             {value:'rich',label:'Rich Text',icon:modeIcon('rich')},
@@ -427,10 +448,11 @@ export class PackdownEditor extends HTMLElement {
             if (event.target.closest?.('[data-markdown-action=menu], [data-markdown-mode] > button')) {
                 toolbar.toggleAttribute('data-slow-motion',event.shiftKey);
             }
-            if (this.mode === 'markdown' && event.target.closest?.('[data-markdown-action=bold]')) {
+            const format = event.target.closest?.('[data-markdown-formatting] > button')?.dataset.markdownAction;
+            if (this.mode === 'markdown' && format) {
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                this.toggleSourceBold();
+                this.toggleSourceFormat(format);
             }
         },true);
         this.root.addEventListener('keydown', event => {
@@ -441,17 +463,19 @@ export class PackdownEditor extends HTMLElement {
         },true);
         this.sourceEditor.addEventListener('keydown',event => {
             if (event.isComposing) return;
-            if (event.key.toLowerCase() === 'b' && (event.metaKey || event.ctrlKey)) {
+            const key = event.key.toLowerCase();
+            if (['b','i'].includes(key) && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
-                this.toggleSourceBold();
+                this.toggleSourceFormat(key === 'b' ? 'bold' : 'italic');
             }
         });
-        this.sourceEditor.addEventListener('select',()=>this.syncSourceBold());
+        this.sourceEditor.addEventListener('select',()=>this.syncSourceFormats());
+        this.sourceEditor.addEventListener('selectionchange',()=>this.syncSourceFormats());
         this.sourceEditor.addEventListener('input', event => {
             event.stopPropagation();
             if (this.mode !== 'markdown') return;
             this.output.value = this.sourceEditor.value;
-            this.syncSourceBold();
+            this.syncSourceFormats();
             this.dispatchEvent(new Event('input', {bubbles:true}));
         });
         this.sourceEditor.addEventListener('focus', () => { this.sourceFocusValue = this.value; });
@@ -584,6 +608,7 @@ export class PackdownEditor extends HTMLElement {
     set value(value) {
         const source = String(value ?? '');
         this.pendingValue = source;
+        if (this.root) this.clearStrikeRetention();
         if (this.fallback) this.fallback.value = source;
         if (this.active) {
             if (this.mode === 'markdown') {
@@ -601,53 +626,116 @@ export class PackdownEditor extends HTMLElement {
     closeToolbar() {
         this.root.querySelector('[data-markdown-menu]').hidden = true;
         this.root.querySelector('[data-markdown-action=menu]').setAttribute('aria-expanded','false');
-        this.root.querySelector('[data-markdown-floating]').hidden = true;
     }
 
-    sourceBoldEdit() {
+    sourceFormatEdit(action) {
         const source = this.sourceEditor;
         const {value,selectionStart:start,selectionEnd:end} = source;
-        const selected = value.slice(start,end);
-        for (const marker of ['**','__']) {
-            if (selected.length >= 4 && selected.startsWith(marker) && selected.endsWith(marker)) {
-                const text = selected.slice(2,-2);
-                return {start,end,text,selectionStart:start,selectionEnd:start+text.length,active:true};
+        let from=start, to=end, selected=value.slice(start,end);
+        const styles = new Set();
+        const markers = [['***',['bold','italic']],['___',['bold','italic']],
+            ['**',['bold']],['__',['bold']],['~~',['strikeThrough']],['*',['italic']],['_',['italic']]];
+        // Peel complete matching wrappers around or inside the selection.
+        for (;;) {
+            let matched = false;
+            for (const [marker,formats] of markers) {
+                const n = marker.length;
+                if (formats.some(format=>styles.has(format))) continue;
+                if (selected.length >= 2*n && selected.startsWith(marker) && selected.endsWith(marker)) {
+                    selected = selected.slice(n,-n); matched = true;
+                } else if (from >= n && value.slice(from-n,from) === marker && value.slice(to,to+n) === marker) {
+                    from -= n; to += n; matched = true;
+                }
+                if (matched) { formats.forEach(format=>styles.add(format)); break; }
             }
-            if (start >= 2 && value.slice(start-2,start) === marker && value.slice(end,end+2) === marker) {
-                return {start:start-2,end:end+2,text:selected,selectionStart:start-2,selectionEnd:end-2,active:true};
+            if (!matched) break;
+        }
+        const active = styles.has(action);
+        if (active) styles.delete(action); else styles.add(action);
+        const emphasis = (styles.has('bold') ? '**' : '') + (styles.has('italic') ? '*' : '');
+        const strike = styles.has('strikeThrough') ? '~~' : '';
+        const opening = strike+emphasis, closing = emphasis+strike;
+        return {start:from,end:to,text:opening+selected+closing,
+            selectionStart:from+opening.length,selectionEnd:from+opening.length+selected.length,active};
+    }
+
+    clearStrikeRetention() {
+        this.strikeRetention = null;
+        const button = this.root.querySelector('[data-markdown-action=strikeThrough]');
+        if (button?.getAttribute('aria-pressed') === 'false') button.inert = true;
+    }
+
+    beginFormat(action, removing) {
+        // Keep the control visible through the native input/selection events
+        // caused by removing the style itself.
+        this.strikeRetention = action === 'strikeThrough' && removing
+            ? {mode:this.mode,pending:true} : null;
+    }
+
+    strikeSelection() {
+        if (this.mode === 'markdown') {
+            const source = this.sourceEditor;
+            return document.activeElement === source
+                ? [source,source.selectionStart,source.selectionEnd] : null;
+        }
+        const selection = window.getSelection();
+        return document.activeElement === this.editor &&
+            selection?.anchorNode && selection?.focusNode &&
+            this.editor.contains(selection.anchorNode) && this.editor.contains(selection.focusNode)
+            ? [selection.anchorNode,selection.anchorOffset,selection.focusNode,selection.focusOffset] : null;
+    }
+
+    endFormat() {
+        if (!this.strikeRetention?.pending) return;
+        const selection = this.strikeSelection();
+        this.strikeRetention = selection ? {mode:this.mode,selection} : null;
+    }
+
+    keepStrikeSelection() {
+        const retained = this.strikeRetention;
+        if (!retained || retained.mode !== this.mode) return false;
+        if (retained.pending) return true;
+        const now = this.strikeSelection();
+        const unchanged = now?.every((value,index)=>value===retained.selection[index]) ?? false;
+        if (!unchanged) this.strikeRetention = null;
+        return unchanged;
+    }
+
+    syncSourceFormats() {
+        if (this.mode !== 'markdown') return;
+        for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
+            const command = button.dataset.markdownAction;
+            const active = this.sourceFormatEdit(command).active;
+            button.setAttribute('aria-pressed',String(active));
+            if (command === 'strikeThrough') {
+                const retained = this.keepStrikeSelection();
+                button.inert = !active && !retained;
             }
         }
-        return {start,end,text:'**'+selected+'**',selectionStart:start+2,selectionEnd:end+2,active:false};
     }
 
-    syncSourceBold() {
-        if (this.mode !== 'markdown') return;
-        this.root.querySelector('[data-markdown-menu] [data-markdown-action=bold]')
-            .setAttribute('aria-pressed',String(this.sourceBoldEdit().active));
-    }
-
-    toggleSourceBold() {
+    toggleSourceFormat(action) {
         const source = this.sourceEditor;
         if (source.disabled || source.readOnly) return;
-        const edit = this.sourceBoldEdit();
+        const edit = this.sourceFormatEdit(action);
         source.focus();
+        this.beginFormat(action,edit.active);
         source.setSelectionRange(edit.start,edit.end);
-        // Native editing command preserves undo when available. Keep a
-        // plain text fallback for browsers that do not support the command.
         const before = source.value;
         document.execCommand('insertText',false,edit.text);
         if (source.value === before) source.setRangeText(edit.text,edit.start,edit.end,'end');
         source.setSelectionRange(edit.selectionStart,edit.selectionEnd);
         if (this.output.value !== source.value) source.dispatchEvent(new Event('input',{bubbles:true}));
-        this.syncSourceBold();
+        this.endFormat();
+        this.syncSourceFormats();
     }
 
     setMode(mode, focus = true) {
         if (mode !== 'rich' && mode !== 'markdown') throw new RangeError('Invalid Markdown editor mode.');
         if (!this.active) { this.pendingMode = mode; return; }
         if (mode === this.mode) return;
+        this.clearStrikeRetention();
         this.modeSwitch.value = mode;
-        this.root.querySelector('[data-markdown-floating]').hidden = true;
         if (mode === 'markdown') {
             const selection = window.getSelection();
             this.richSelection = selection?.rangeCount &&
@@ -660,10 +748,14 @@ export class PackdownEditor extends HTMLElement {
             this.sourceEditor.hidden = false;
             this.syncAttributes();
             if (focus) this.sourceEditor.focus();
-            this.syncSourceBold();
+            this.syncSourceFormats();
         } else {
             const changed = this.sourceEditor.value !== this.sourceAtOpen;
             this.root.dataset.editorMode = 'rich';
+            for (const button of this.root.querySelectorAll('[data-markdown-formatting] > button')) {
+                button.setAttribute('aria-pressed','false');
+                if (button.dataset.markdownAction === 'strikeThrough') button.inert = true;
+            }
             this.editor.hidden = false;
             this.sourceEditor.hidden = true;
             if (changed) {

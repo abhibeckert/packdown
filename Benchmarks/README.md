@@ -46,5 +46,19 @@ heading boundaries, and the renderer finalizes the block's tag.
 
 Peak process RSS: 7,864,320 bytes (7.5 MiB), including the benchmark harness.
 
+## 30 December 2026 — combined emphasis and strikethrough
+
+Same host, compiler, fixture and optimized build; 66% CPU idle before the
+run, no concurrent builds or tests, no thermal or performance warnings.
+The parser now resolves nested inline delimiters within the current block.
+
+| Input bytes | Iterations | Parse median / p95 | HTML median / p95 | Direct HTML median / p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 926 | 100 | 0.172 / 0.259 ms | 0.069 / 0.094 ms | 0.226 / 0.329 ms |
+| 11,598 | 60 | 1.188 / 1.413 ms | 0.476 / 0.525 ms | 1.577 / 1.839 ms |
+| 115,998 | 25 | 12.190 / 13.604 ms | 4.769 / 17.335 ms | 16.171 / 22.243 ms |
+
+Peak process RSS: 8,028,160 bytes (7.66 MiB), including the benchmark harness.
+
 Run `Tools/benchmark.sh` separately from correctness tests. Compare like
 measurements and record the platform, compiler, fixture and build configuration.

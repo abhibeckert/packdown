@@ -8,6 +8,8 @@ public struct MarkdownEvent: Equatable, Sendable {
         case beginParagraph, endParagraph
         case beginHeading(level: Int), endHeading(level: Int)
         case beginStrong, endStrong
+        case beginEmphasis, endEmphasis
+        case beginStrikethrough, endStrikethrough
         case text(String)
         case hardBreak, softBreak
     }
@@ -17,6 +19,10 @@ public struct MarkdownEvent: Equatable, Sendable {
 }
 
 public enum MarkdownParser {
+    private struct Opening {
+        var marker: Character
+        var positions: [String.Index]
+    }
     /// Stream syntax in source order. Return false from the consumer to stop
     /// immediately; the result is true only if parsing reached the end.
     /// Text may arrive in multiple chunks. Only unresolved syntax requires
@@ -40,8 +46,7 @@ public enum MarkdownParser {
         var paragraph = false
         var heading: (level: Int, contentEnd: String.Index, lineEnd: String.Index, following: String.Index)?
         var limit = end
-        var closeAt: String.Index?
-        var failedMarkers: Set<Character> = []
+        var inlinePlan: [String.Index: (MarkdownEvent.Kind, String.Index)]?
         var textStart = index
         var buffer = ""
         var count = 0
@@ -119,19 +124,20 @@ public enum MarkdownParser {
         func continuation(_ start: String.Index) -> Bool {
             nonblank(start) && atxOpening(start) == nil && setextUnderline(start) == nil
         }
-        // Read the preceding character only when testing a delimiter.
-        func delimiter(_ i: String.Index, previous: Character?) -> String.Index? {
-            let char = source[i]
-            guard char == "*" || char == "_", previous != char else { return nil }
-            let second = after(i)
-            guard second < limit, source[second] == char else { return nil }
-            let next = after(second)
-            guard next == limit || source[next] != char else { return nil }
-            return next
-        }
-        func closingDelimiter(from start: String.Index, marker: Character) -> String.Index? {
+        // Resolve delimiter pairs only within the current block, and only
+        // after the first potential opener. Plain text still streams in
+        // bounded chunks, and a consumer can stop before any lookahead.
+        func formattingPlan(from start: String.Index, previous: Character?) -> [String.Index: (MarkdownEvent.Kind, String.Index)] {
+            var pending: [Opening] = []
+            var counts: [Character: Int] = [:]
+            var events: [String.Index: (MarkdownEvent.Kind, String.Index)] = [:]
             var p = start
-            var previous = marker
+            var prior = previous
+            func pop() -> Opening {
+                let item = pending.removeLast()
+                counts[item.marker, default: 0] -= 1
+                return item
+            }
             while p < limit {
                 let char = source[p]
                 let next = after(p)
@@ -139,16 +145,61 @@ public enum MarkdownParser {
                 if char == "\\", next < limit {
                     let escaped = source[next]
                     if isNewline(escaped), !continuation(after(next)) { break }
-                    previous = escaped
+                    prior = escaped
                     p = after(next)
                     continue
                 }
-                if p != start, char == marker, !previous.isWhitespace,
-                   delimiter(p, previous: previous) != nil { return p }
-                previous = char
-                p = next
+                guard (char == "*" || char == "_" || char == "~"), prior != char else {
+                    prior = char; p = next; continue
+                }
+                var positions = [p]
+                var finish = next
+                while finish < limit, source[finish] == char {
+                    if positions.count < 7 { positions.append(finish) }
+                    finish = after(finish)
+                }
+                positions.append(finish)
+                let length = positions.count - 1
+                let following = finish < limit ? source[finish] : nil
+                let valid = char == "~" ? length == 2 : length <= 3 ||
+                    (length <= 6 && counts[char, default: 0] > 0)
+                let intraword = char == "_" && prior?.isLetter == true && following?.isLetter == true
+                let canClose = valid && !intraword && prior != nil && prior?.isWhitespace == false
+                let canOpen = valid && !intraword && following != nil && following?.isWhitespace == false
+                var consumed = 0
+                if canClose {
+                    while consumed < length, counts[char, default: 0] > 0 {
+                        guard let candidate = pending.lastIndex(where: { $0.marker == char }) else { break }
+                        let available = pending[candidate].positions.count - 1
+                        // A one/two-marker run that can open as well as close
+                        // starts nested emphasis rather than stealing the
+                        // outer delimiter (the common rule-of-three case).
+                        if canOpen, char != "~", available + length - consumed == 3 { break }
+                        while pending.count - 1 > candidate { _ = pop() }
+                        var opening = pop()
+                        let amount = char == "~" ? 2 : min(2, min(available, length - consumed))
+                        let begin = available - amount
+                        let style: (MarkdownEvent.Kind, MarkdownEvent.Kind) =
+                            char == "~" ? (.beginStrikethrough, .endStrikethrough) :
+                            amount == 2 ? (.beginStrong, .endStrong) : (.beginEmphasis, .endEmphasis)
+                        events[opening.positions[begin]] = (style.0, opening.positions[available])
+                        events[positions[consumed]] = (style.1, positions[consumed + amount])
+                        consumed += amount
+                        if begin > 0 {
+                            opening.positions = Array(opening.positions.prefix(begin + 1))
+                            pending.append(opening)
+                            counts[char, default: 0] += 1
+                        }
+                    }
+                }
+                if canOpen, consumed < length, length - consumed <= 3 {
+                    pending.append(Opening(marker: char, positions: Array(positions[consumed...])))
+                    counts[char, default: 0] += 1
+                }
+                prior = char
+                p = finish
             }
-            return nil
+            return events
         }
 
         func flush(_ finish: String.Index) -> Bool {
@@ -193,7 +244,7 @@ public enum MarkdownParser {
                     continue
                 }
                 paragraph = true
-                failedMarkers.removeAll(keepingCapacity: true)
+                inlinePlan = nil
                 previous = nil
                 textStart = index
                 if let opening = atxOpening(index) {
@@ -256,7 +307,7 @@ public enum MarkdownParser {
                     index = finish
                     continue
                 }
-                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" {
+                if escaped == "*" || escaped == "_" || escaped == "\\" || escaped == "#" || escaped == "-" || escaped == "=" || escaped == "~" {
                     appendSpaces(until: index)
                     buffer.append(escaped)
                     count += 1
@@ -267,33 +318,18 @@ public enum MarkdownParser {
                 }
             }
 
-            if index == closeAt {
+            if inlinePlan == nil, (char == "*" || char == "_" || char == "~"), previous != char {
                 appendSpaces(until: index)
-                let finish = after(next)
-                guard flush(index), emit(.endStrong, index, finish) else { return false }
-                closeAt = nil
+                guard flush(index) else { return false }
+                inlinePlan = formattingPlan(from: index, previous: previous)
+            }
+            if let (kind, finish) = inlinePlan?[index] {
+                appendSpaces(until: index)
+                guard flush(index), emit(kind, index, finish) else { return false }
                 textStart = finish
                 previous = char
                 index = finish
                 continue
-            }
-            if closeAt == nil, (char == "*" || char == "_"), !failedMarkers.contains(char),
-               let finish = delimiter(index, previous: previous),
-               finish < limit, !source[finish].isWhitespace {
-                appendSpaces(until: index)
-                // Deliver resolved text before searching an unresolved pair.
-                guard flush(index) else { return false }
-                if let closing = closingDelimiter(from: finish, marker: char) {
-                    guard emit(.beginStrong, index, finish) else { return false }
-                    closeAt = closing
-                    textStart = finish
-                    previous = char
-                    index = finish
-                    continue
-                }
-                // A complete unsuccessful search has ruled out later closing
-                // delimiters of this kind in the same paragraph.
-                failedMarkers.insert(char)
             }
 
             if char == " " {
@@ -315,11 +351,11 @@ enum MarkdownDocumentBuilder {
     static func build(_ source: String) -> MarkdownDocument {
         var blocks: [MarkdownBlock] = []
         var inlines: [MarkdownInline] = []
-        var bold = false
+        var formats = ActiveFormats()
         var text = ""
         func flush() {
             if !text.isEmpty {
-                inlines.append(.text(text, bold: bold))
+                inlines.append(.text(text, style: formats.style))
                 text = ""
             }
         }
@@ -334,22 +370,45 @@ enum MarkdownDocumentBuilder {
                 flush()
                 blocks.append(MarkdownBlock(inlines, kind: .heading(level)))
                 inlines = []
-            case .beginStrong:
+            case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough:
                 flush()
-                bold = true
-            case .endStrong:
-                flush()
-                bold = false
+                formats.apply(event.kind)
             case .text(let value): text += value
             case .hardBreak:
                 flush()
-                inlines.append(.hardBreak(bold: bold))
+                inlines.append(.hardBreak(style: formats.style))
             case .softBreak:
                 flush()
-                inlines.append(.softBreak(bold: bold))
+                inlines.append(.softBreak(style: formats.style))
             }
             return true
         }
         return MarkdownDocument(blocks: blocks, originalSource: source)
+    }
+}
+
+// Repeated nested delimiters can describe the same visual style. Count them
+// independently so ending an inner span cannot cancel an outer one.
+struct ActiveFormats {
+    private var italic = 0
+    private var bold = 0
+    private var strike = 0
+    var style: MarkdownStyle {
+        var result: MarkdownStyle = []
+        if italic > 0 { result.insert(.italic) }
+        if bold > 0 { result.insert(.bold) }
+        if strike > 0 { result.insert(.strikethrough) }
+        return result
+    }
+    mutating func apply(_ event: MarkdownEvent.Kind) {
+        switch event {
+        case .beginStrong: bold += 1
+        case .endStrong: bold -= 1
+        case .beginEmphasis: italic += 1
+        case .endEmphasis: italic -= 1
+        case .beginStrikethrough: strike += 1
+        case .endStrikethrough: strike -= 1
+        default: break
+        }
     }
 }

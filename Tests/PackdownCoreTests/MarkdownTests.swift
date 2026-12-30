@@ -22,8 +22,8 @@ import Testing
 
 @Test func editedDocumentSerializesAndRenders() {
     let doc = MarkdownDocument(blocks: [
-        MarkdownBlock([.text("hello", bold: true), .hardBreak(bold: true), .text("world", bold: true), .text(" literal *", bold: false)]),
-        MarkdownBlock([.text("second", bold: false)])
+        MarkdownBlock([.text("hello", style: .bold), .hardBreak(style: .bold), .text("world", style: .bold), .text(" literal *", style: [])]),
+        MarkdownBlock([.text("second", style: [])])
     ])
     #expect(doc.markdown == "**hello  \nworld** literal \\*\n\nsecond")
     #expect(MarkdownParser.parse(doc.markdown).html == doc.html)
@@ -39,13 +39,39 @@ import Testing
 
 @Test func editedHeadingsSerializeWithoutChangingMeaning() {
     let doc = MarkdownDocument(blocks: [
-        MarkdownBlock([.text("Title ##", bold: false)], kind: .heading(1)),
-        MarkdownBlock([.text("Second", bold: true), .softBreak(bold: false), .text("line", bold: false)], kind: .heading(2)),
-        MarkdownBlock([.text("# Literal", bold: false), .softBreak(bold: false), .text("---", bold: false)])
+        MarkdownBlock([.text("Title ##", style: [])], kind: .heading(1)),
+        MarkdownBlock([.text("Second", style: .bold), .softBreak(style: []), .text("line", style: [])], kind: .heading(2)),
+        MarkdownBlock([.text("# Literal", style: []), .softBreak(style: []), .text("---", style: [])])
     ])
     #expect(doc.markdown == "# Title \\##\n\n**Second**\nline\n---\n\n\\# Literal\n\\---")
     #expect(MarkdownParser.parse(doc.markdown).html == doc.html)
     let source = "  **Title**  \n===\n\n###### Six"
     #expect(MarkdownParser.parse(source).markdown == source)
     #expect(MarkdownParser.parse(source).blocks.map(\.kind) == [.heading(1), .heading(6)])
+}
+
+@Test func combinedInlineStylesSerializeAsMarkdown() {
+    let samples = [
+        "***both***",
+        "***both* bold**",
+        "***both** italic*",
+        "**bold *both***",
+        "**A*B****C*",
+        "~~***all***~~",
+        "**bold** _italic_ ~~strike~~"
+    ]
+    for source in samples {
+        let parsed = MarkdownParser.parse(source)
+        let edited = MarkdownDocument(blocks: parsed.blocks)
+        #expect(MarkdownParser.parse(edited.markdown).html == edited.html)
+    }
+    let overlap = MarkdownDocument(blocks: [MarkdownBlock([
+        .text("A", style: .bold), .text("B", style: [.bold, .italic]), .text("C", style: .italic)
+    ])])
+    #expect(MarkdownParser.parse(overlap.markdown).html == overlap.html)
+}
+
+@Test func literalStrikeMarkersAreEscapedWhenEditing() {
+    let edited = MarkdownDocument(blocks: [MarkdownBlock([.text("~~literal~~", style: [])])])
+    #expect(MarkdownParser.parse(edited.markdown).html == edited.html)
 }

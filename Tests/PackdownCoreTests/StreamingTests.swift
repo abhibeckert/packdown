@@ -91,8 +91,8 @@ private struct MeasuredSource: Collection {
     let source = "**" + long + "**__more__ and **unmatched"
     let doc = MarkdownParser.parse(source)
     #expect(doc.blocks == [MarkdownBlock([
-        .text(long, bold: true), .text("more", bold: true),
-        .text(" and **unmatched", bold: false)
+        .text(long, style: .bold), .text("more", style: .bold),
+        .text(" and **unmatched", style: [])
     ])])
     #expect(doc.markdown == source)
     #expect(MarkdownHTMLRenderer.render(source) == doc.html)

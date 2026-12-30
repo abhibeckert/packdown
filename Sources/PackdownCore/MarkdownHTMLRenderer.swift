@@ -3,17 +3,16 @@
 public enum MarkdownHTMLRenderer {
     public static func render(_ source: String) -> String {
         var writer = Writer()
-        var bold = false
+        var formats = ActiveFormats()
         MarkdownParser.stream(source) { event in
             switch event.kind {
             case .beginParagraph, .beginHeading: break
             case .endParagraph: writer.endBlock(.paragraph)
             case .endHeading(let level): writer.endBlock(.heading(level))
-            case .beginStrong: bold = true
-            case .endStrong: bold = false
-            case .text(let value): writer.append(.text(value, bold: bold))
-            case .hardBreak: writer.append(.hardBreak(bold: bold))
-            case .softBreak: writer.append(.softBreak(bold: bold))
+            case .beginStrong, .endStrong, .beginEmphasis, .endEmphasis, .beginStrikethrough, .endStrikethrough: formats.apply(event.kind)
+            case .text(let value): writer.append(.text(value, style: formats.style))
+            case .hardBreak: writer.append(.hardBreak(style: formats.style))
+            case .softBreak: writer.append(.softBreak(style: formats.style))
             }
             return true
         }
@@ -32,11 +31,11 @@ public enum MarkdownHTMLRenderer {
     private struct Writer {
         var output = ""
         var content = ""
-        var bold = false
+        var nesting = InlineNesting()
 
         // A Setext underline resolves the tag only after the block's inlines.
         mutating func endBlock(_ kind: MarkdownBlock.Kind) {
-            if bold { content += "</strong>"; bold = false }
+            content += nesting.transition(to: [], open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
             if !output.isEmpty { output += "\n" }
             let tag: String
             switch kind {
@@ -51,10 +50,7 @@ public enum MarkdownHTMLRenderer {
         }
 
         mutating func append(_ inline: MarkdownInline) {
-            if inline.isBold != bold {
-                content += bold ? "</strong>" : "<strong>"
-                bold = inline.isBold
-            }
+            content += nesting.transition(to: inline.style, open: { "<" + $0.htmlTag + ">" }, close: { "</" + $0.htmlTag + ">" })
             switch inline {
             case .text(let value, _):
                 for character in value {

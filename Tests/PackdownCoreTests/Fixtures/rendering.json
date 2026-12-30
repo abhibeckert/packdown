@@ -145,7 +145,7 @@
     "name" : "Empty delimiter"
   },
   {
-    "html" : "<p>***triple***</p>",
+    "html" : "<p><em><strong>triple</strong></em></p>",
     "markdown" : "***triple***",
     "name" : "Triple delimiter"
   },
@@ -155,12 +155,12 @@
     "name" : "Quadruple delimiter"
   },
   {
-    "html" : "<p>*italic* _italic_</p>",
+    "html" : "<p><em>italic</em> <em>italic</em></p>",
     "markdown" : "*italic* _italic_",
-    "name" : "Single emphasis unsupported"
+    "name" : "Single emphasis"
   },
   {
-    "html" : "<p><strong>outer __inside__ outer</strong></p>",
+    "html" : "<p><strong>outer inside outer</strong></p>",
     "markdown" : "**outer __inside__ outer**",
     "name" : "Mixed markers"
   },
@@ -180,9 +180,9 @@
     "name" : "Whitespace before closer"
   },
   {
-    "html" : "<p><strong>one **two</strong></p>",
+    "html" : "<p>**one <strong>two</strong></p>",
     "markdown" : "**one **two**",
-    "name" : "Earlier unusable closer"
+    "name" : "Unmatched outer opener"
   },
   {
     "html" : "<p><strong>a\tb</strong></p>",
@@ -315,12 +315,12 @@
     "name" : "Combining whitespace"
   },
   {
-    "html" : "<p>*́*not**</p>",
+    "html" : "<p>*́<em>not</em>*</p>",
     "markdown" : "*́*not**",
     "name" : "Combining marker"
   },
   {
-    "html" : "<p>_́_thing__</p>",
+    "html" : "<p>_́<em>thing</em>_</p>",
     "markdown" : "_́_thing__",
     "name" : "Combining underscore"
   },
@@ -335,7 +335,7 @@
     "name" : "Combining quote"
   },
   {
-    "html" : "<p>*️*not**</p>",
+    "html" : "<p>*️<em>not</em>*</p>",
     "markdown" : "*️*not**",
     "name" : "Variation selector marker"
   },
@@ -360,7 +360,7 @@
     "name" : "Unicode control"
   },
   {
-    "html" : "<p><strong>one</strong> and <strong>two</strong> and *three*</p>",
+    "html" : "<p><strong>one</strong> and <strong>two</strong> and <em>three</em></p>",
     "markdown" : "**one** and __two__ and *three*",
     "name" : "Multiple delimiters"
   },
@@ -385,12 +385,12 @@
     "name" : "Generated 003"
   },
   {
-    "html" : "<p>&amp;👩🏽‍💻  &amp;&#39;é &lt; éé***&quot; ́_*́&amp;​  __&gt;*́***&gt;&gt;</p>",
+    "html" : "<p>&amp;👩🏽‍💻  &amp;&#39;é &lt; éé<em><strong>&quot; ́_*́&amp;​  __&gt;*́</strong></em>&gt;&gt;</p>",
     "markdown" : "&👩🏽‍💻  &'é\r<\néé***\" ́_*́&​  __>*́***>>",
     "name" : "Generated 004"
   },
   {
-    "html" : "<p>\\é​<strong>&amp;a\t*́&amp;&quot;\t👩🏽‍💻b</strong>a👩🏽‍💻é_*******&́ é *** _ \\​ &amp;  </p>",
+    "html" : "<p>\\é​__&amp;a\t*́&amp;&quot;\t👩🏽‍💻b__a👩🏽‍💻é_*******&́ é *** _ \\​ &amp;  </p>",
     "markdown" : "\\é​__&a\t*́&\"\t👩🏽‍💻b__a👩🏽‍💻é_*******&́\r\né\n***\n_\r\n\\​ &  ",
     "name" : "Generated 005"
   },
@@ -445,7 +445,7 @@
     "name" : "Generated 015"
   },
   {
-    "html" : "<p>******* ́*́\t<strong>&gt;&lt;</strong>_&amp; *&lt; &quot;&́a&́**\t ***</p>",
+    "html" : "<p>******* ́*́\t<strong>&gt;&lt;</strong>_&amp; <em>&lt; &quot;&́a&́</em>*\t ***</p>",
     "markdown" : "******* ́*́\t**><**_& *<\n\"&́a&́**\t ***\n\r ",
     "name" : "Generated 016"
   },
@@ -455,7 +455,7 @@
     "name" : "Generated 017"
   },
   {
-    "html" : "<p>é&amp;&quot;   ​&amp;👩🏽‍💻&lt;\t  ́ **é é *́a*é&lt;***&amp;&amp; ​👩🏽‍💻*éé&́</p>",
+    "html" : "<p>é&amp;&quot;   ​&amp;👩🏽‍💻&lt;\t  ́ **é é *́a<em>é&lt;***&amp;&amp; ​👩🏽‍💻</em>éé&́</p>",
     "markdown" : "é&\"\n  ​&👩🏽‍💻<\t  ́\r\n**é\né *́a*é<\\***&&\n​👩🏽‍💻*éé&́",
     "name" : "Generated 018"
   },
@@ -480,7 +480,7 @@
     "name" : "Generated 022"
   },
   {
-    "html" : "<p>👩🏽‍💻&lt; ́\t\\ ́__👩🏽‍💻b* ́_ &́*́&gt;&#39;_<br>&́&#39;é*́\t&gt;</p>",
+    "html" : "<p>👩🏽‍💻&lt; ́\t\\ ́_<em>👩🏽‍💻b* ́_ &́*́&gt;&#39;</em><br>&́&#39;é*́\t&gt;</p>",
     "markdown" : "👩🏽‍💻< ́\t\\ ́__👩🏽‍💻b* ́_ &́*́>'_  \r\n&́'é*́\t>",
     "name" : "Generated 023"
   },
@@ -490,7 +490,7 @@
     "name" : "Generated 024"
   },
   {
-    "html" : "<p>_b *́_&́</p>",
+    "html" : "<p><em>b *́</em>&́</p>",
     "markdown" : "_b\r\n*́_&́",
     "name" : "Generated 025"
   },
@@ -500,7 +500,7 @@
     "name" : "Generated 026"
   },
   {
-    "html" : "<p>a\\ &́  **&#39;*** ́ *** &gt;*** &#39; *  ́</p>\n<p> \t  &amp;  👩🏽‍💻b</p>",
+    "html" : "<p>a\\ &́  <strong>&#39;</strong>* ́ *** &gt;*** &#39; *  ́</p>\n<p> \t  &amp;  👩🏽‍💻b</p>",
     "markdown" : "\na\\ &́  **'*** ́ ***\r>***\r'\r\n*  ́\n\r \t  &  👩🏽‍💻b",
     "name" : "Generated 027"
   },
@@ -520,7 +520,7 @@
     "name" : "Generated 030"
   },
   {
-    "html" : "<p> b__é___**&amp;_&gt;***é &lt;&amp;&gt;é*&quot;&#39;a_ &quot;👩🏽‍💻****\\&lt;&́a&́</p>",
+    "html" : "<p> b__é_<em>**&amp;&gt;**é &lt;&amp;&gt;é&quot;&#39;a</em> &quot;👩🏽‍💻****\\&lt;&́a&́</p>",
     "markdown" : " b__é___**&_>***é <&>é*\"'a_\n\"👩🏽‍💻****\\<&́a&́",
     "name" : "Generated 031"
   },
@@ -535,7 +535,7 @@
     "name" : "Generated 033"
   },
   {
-    "html" : "<p>**́* ́\\ * &́__</p>\n<p> ́***​\\ ***<strong>*****  &lt;a&lt;**&́</strong>  *a​ _</p>",
+    "html" : "<p><em>*́</em> ́\\ * &́__</p>\n<p> ́*<strong>​\\ <em>__</em></strong>  &lt;a&lt;**&́__  *a​ _</p>",
     "markdown" : "**́* ́\\\r* &́__\r\r ́***​\\ ***__*****  <a<**&́__  *a​\r_",
     "name" : "Generated 034"
   },
@@ -550,7 +550,7 @@
     "name" : "Generated 036"
   },
   {
-    "html" : "<p>  **́ bb&gt;é​​&#39;***</p>\n<p>&lt; é******   ́  é  &́a&#39;*******</p>",
+    "html" : "<p>  <em>*́ bb&gt;é​​&#39;</em>**</p>\n<p>&lt; é******   ́  é  &́a&#39;*******</p>",
     "markdown" : "  **́\rbb>é​​'***\r\n\r\n< é****** \r ́  é  &́a'*******",
     "name" : "Generated 037"
   },
@@ -560,17 +560,17 @@
     "name" : "Generated 038"
   },
   {
-    "html" : "<p>_é__***&#39;  é&quot;é\t​a​ *&gt;&#39;b *é&gt;&́**\t​👩🏽‍💻 *\t a ***_</p>",
+    "html" : "<p>_é_<em>**&#39;  é&quot;é\t​a​ *&gt;&#39;b é&gt;&́\t​👩🏽‍💻 *\t a ***</em></p>",
     "markdown" : "\r_é__***'  é\"é\t​a​ *>'b *é>&́**\t​👩🏽‍💻 *\t a\n***_\r",
     "name" : "Generated 039"
   },
   {
-    "html" : "<p> *_​\t<strong>&gt;a  _é</strong>\\ **  &lt;&#39;***</p>",
+    "html" : "<p> <em>_​\t__&gt;a  _é__\\ **  &lt;&#39;</em>**</p>",
     "markdown" : " *_​\t__>a  _é__\\ **\r\n <'***\n",
     "name" : "Generated 040"
   },
   {
-    "html" : "<p> ́ \t&amp;*​&gt;*́ ****\ta*́&#39;\\👩🏽‍💻é👩🏽‍💻é_\t__&gt;***</p>",
+    "html" : "<p> ́ \t&amp;<em>​&gt;*́ ****\ta*́&#39;\\👩🏽‍💻é👩🏽‍💻é_\t__&gt;</em>**</p>",
     "markdown" : " ́ \t&*​>*́ ****\ta*́'\\👩🏽‍💻é👩🏽‍💻é_\t__>***",
     "name" : "Generated 041"
   },
@@ -590,7 +590,7 @@
     "name" : "Generated 044"
   },
   {
-    "html" : "<p> _&quot;   &amp;​<strong>&́_\\a b</strong>&amp;👩🏽‍💻__é</p>",
+    "html" : "<p> _&quot;   &amp;​__&́_\\a b<strong>&amp;👩🏽‍💻</strong>é</p>",
     "markdown" : "\r _\"   &​__&́_\\a b__&👩🏽‍💻__é",
     "name" : "Generated 045"
   },
@@ -605,7 +605,7 @@
     "name" : "Generated 047"
   },
   {
-    "html" : "<p>_*́é*́*a__a b***\t*</p>",
+    "html" : "<p>_*́é*́<em>a__a b</em>**\t*</p>",
     "markdown" : "_*́é*́*a__a b***\t\\*",
     "name" : "Generated 048"
   },
@@ -615,7 +615,7 @@
     "name" : "Generated 049"
   },
   {
-    "html" : "<p> <strong>***&amp;\té&#39; <br>&gt;***b&amp;*́ _&́a\\​****</strong>\t&amp;&quot;&#39; &amp;&quot;</p>",
+    "html" : "<p> _<em><strong>&amp;\té&#39; <br>&gt;</strong>b&amp;*́ &́a\\​****</em>\t&amp;&quot;&#39; &amp;&quot;</p>",
     "markdown" : " __***&\té'\n\\\n>***b&*́\r\n_&́a\\​****__\t&\"' &\"",
     "name" : "Generated 050"
   },
@@ -625,7 +625,7 @@
     "name" : "Generated 051"
   },
   {
-    "html" : "<p>* a   ́&́_ _<strong>*́ ​ é&amp; ***a \\*́\\b</strong>&́ *__*  </p>",
+    "html" : "<p>* a   ́&́_ _***́ ​ é&amp; *<strong>a \\*́\\b</strong>&́ <em>__</em>  </p>",
     "markdown" : "* a   ́&́_ _***́\n​\ré&\r\n***a\r\n\\\\*́\\b**&́ *__*  ",
     "name" : "Generated 052"
   },
@@ -635,7 +635,7 @@
     "name" : "Generated 053"
   },
   {
-    "html" : "<p>​***&lt;éé  ́<strong>****** b</strong> &quot; b_*é&quot;é_&quot;&lt;é&́***&lt;</p>",
+    "html" : "<p>​<em><strong>&lt;éé  ́__</strong></em>*** b__ &quot; b_<em>é&quot;é_&quot;&lt;é&́</em>**&lt;</p>",
     "markdown" : "​***<éé\r\n ́__******\r\nb__\r\n\" b_*é\"é_\"<é&́***<\n",
     "name" : "Generated 054"
   },
@@ -645,7 +645,7 @@
     "name" : "Generated 055"
   },
   {
-    "html" : "<p>  \t \t ​__  é 👩🏽‍💻b&lt;**b***b&́***\t__👩🏽‍💻&gt;​é   __  b <br>&lt; é</p>",
+    "html" : "<p>  \t \t ​__  é 👩🏽‍💻b&lt;<strong>b</strong><em>b&́</em>**\t__👩🏽‍💻&gt;​é   __  b <br>&lt; é</p>",
     "markdown" : "  \t\r\n\t ​__  é 👩🏽‍💻b<**b***b&́***\t__👩🏽‍💻>​é\n  __\n b\r\n\\\r\n< é",
     "name" : "Generated 056"
   },
@@ -690,12 +690,12 @@
     "name" : "Generated 064"
   },
   {
-    "html" : "<p>***&amp;&amp;<br>é**&amp;\\é****__   **b​&lt; a &quot;***&lt;_&gt; &gt;&lt;*&#39;</p>",
+    "html" : "<p><em><strong>&amp;&amp;<br>é</strong>&amp;\\é</em>**<em>__   <strong>b​&lt; a &quot;</strong></em>&lt;_&gt; &gt;&lt;*&#39;</p>",
     "markdown" : "***&&  \né**&\\é****__   **b​<\na\n\"***<_>\n><*'",
     "name" : "Generated 065"
   },
   {
-    "html" : "<p> ́👩🏽‍💻** ́&́__\t&lt;&́&gt;é&quot;_*  &amp;__  &gt;*́ _&quot;***_b*́   ​&lt;👩🏽‍💻&lt;&́</p>",
+    "html" : "<p> ́👩🏽‍💻** ́&́__\t&lt;&́&gt;é&quot;<em>*  &amp;</em>_  &gt;*́ <em>&quot;***</em>b*́   ​&lt;👩🏽‍💻&lt;&́</p>",
     "markdown" : " ́👩🏽‍💻** ́&́__\t<&́>é\"_\\*  &__ \r\n>*́\r\n_\"***_b*́   ​<👩🏽‍💻<&́",
     "name" : "Generated 066"
   },
@@ -715,7 +715,7 @@
     "name" : "Generated 069"
   },
   {
-    "html" : "<p>a\t &quot;_&amp;&#39; &#39;&#39;​*́é👩🏽‍💻__   *\t  ​b&#39; *_*́</p>",
+    "html" : "<p>a\t &quot;<em>&amp;&#39; &#39;&#39;​*́é👩🏽‍💻</em>_   *\t  ​b&#39; *_*́</p>",
     "markdown" : "a\t \"_&' ''​*́é👩🏽‍💻__\n  *\t\n ​b'\r\n*_*́",
     "name" : "Generated 070"
   },
@@ -755,7 +755,7 @@
     "name" : "Generated 077"
   },
   {
-    "html" : "<p>  \\&lt;👩🏽‍💻&quot; \\ ́***​**é  &#39;</p>",
+    "html" : "<p>  \\&lt;👩🏽‍💻&quot; \\ ́*<strong>​</strong>é  &#39;</p>",
     "markdown" : "  \\<👩🏽‍💻\" \\ ́***​**é  '\n",
     "name" : "Generated 078"
   },
@@ -765,7 +765,7 @@
     "name" : "Generated 079"
   },
   {
-    "html" : "<p>é*\\&amp;b&lt;&́  ** &gt; ́***&lt;<strong>&quot;é</strong> ́_&#39;&quot;&lt;&amp; &́&quot;****</p>",
+    "html" : "<p>é<em>\\&amp;b&lt;&́  ** &gt; ́<strong>&lt;&quot;é ́_&#39;&quot;&lt;&amp; &́&quot;</strong></em></p>",
     "markdown" : "é*\\&b<&́\r\n **\r> ́***<__\"é__ ́_'\"<&\r&́\"****",
     "name" : "Generated 080"
   },
@@ -775,12 +775,12 @@
     "name" : "Generated 081"
   },
   {
-    "html" : "<p> &amp;&lt;*́&gt;👩🏽‍💻  __  &gt; ***👩🏽‍💻ab&amp;\tb****<br>&lt;_\\b&#39;b</p>",
+    "html" : "<p> &amp;&lt;*́&gt;👩🏽‍💻  __  &gt; <em><strong>👩🏽‍💻ab&amp;\tb</strong></em>*<br>&lt;_\\b&#39;b</p>",
     "markdown" : " &<*́>👩🏽‍💻  __  >\r\n***👩🏽‍💻ab&\tb****  \n<_\\b'b",
     "name" : "Generated 082"
   },
   {
-    "html" : "<p>👩🏽‍💻*́a* ́*&́ \t  <strong>é ***a<br> 👩🏽‍💻&amp;é **_​&́*****\t&lt;b​_é *́</strong></p>",
+    "html" : "<p>👩🏽‍💻*́a* ́*&́ \t  <strong>é <em>a<br> 👩🏽‍💻&amp;é _​&́</em>\t&lt;b​_é *́</strong></p>",
     "markdown" : "👩🏽‍💻*́a* ́*&́\n\t  **é ***a\\\n 👩🏽‍💻&é\n**_​&́*****\t<b​_é\n*́**",
     "name" : "Generated 083"
   },
@@ -790,7 +790,7 @@
     "name" : "Generated 084"
   },
   {
-    "html" : "<p>**👩🏽‍💻***é é​ ́*́ b\t  b&#39;&́ &́\t  &gt; &#39;​ ́&amp;&gt;</p>",
+    "html" : "<p><strong>👩🏽‍💻</strong>*é é​ ́*́ b\t  b&#39;&́ &́\t  &gt; &#39;​ ́&amp;&gt;</p>",
     "markdown" : "**👩🏽‍💻***é é​ ́*́\nb\t \nb'&́\r&́\t  >\n'​ ́&>",
     "name" : "Generated 085"
   },
@@ -805,12 +805,12 @@
     "name" : "Generated 087"
   },
   {
-    "html" : "<p>&gt;*é&quot;👩🏽‍💻<strong>&lt;​&amp;é&amp;&quot; *_&lt;éé</strong>&quot;&́*́👩🏽‍💻 __é*́&lt; ​&́​&#39;</p>",
+    "html" : "<p>&gt;*é&quot;👩🏽‍💻__&lt;​&amp;é&amp;&quot; *_&lt;éé__&quot;&́*́👩🏽‍💻 __é*́&lt; ​&́​&#39;</p>",
     "markdown" : ">*é\"👩🏽‍💻__<​&é&\"\r\n*_<éé__\"&́*́👩🏽‍💻\n__é*́< ​&́​'",
     "name" : "Generated 088"
   },
   {
-    "html" : "<p>​ ́b&gt;*&amp; &gt;a*****</p>\n<p>_\t_  &#39;\t&#39;\\ ́</p>",
+    "html" : "<p>​ ́b&gt;<em>&amp; &gt;a</em>****</p>\n<p>_\t_  &#39;\t&#39;\\ ́</p>",
     "markdown" : "​ ́b>*&\n>a*****\r\n\r\n_\t_  '\t'\\ ́\n",
     "name" : "Generated 089"
   },
@@ -820,12 +820,12 @@
     "name" : "Generated 090"
   },
   {
-    "html" : "<p> ***&gt;\t__*** &quot;*́é**\t\t</p>",
+    "html" : "<p> <em><strong>&gt;\t__</strong></em> &quot;*́é**\t\t</p>",
     "markdown" : " ***>\t__*** \"*́é**\t\t",
     "name" : "Generated 091"
   },
   {
-    "html" : "<p>***&́&quot; ́_ \té ́&#39;**&gt;\t&#39;\t *́   &quot;&quot;&quot; ́é &́*́***</p>",
+    "html" : "<p>**<em>&́&quot; ́_ \té ́&#39;<strong>&gt;\t&#39;\t *́   &quot;&quot;&quot; ́é &́*́</strong></em></p>",
     "markdown" : "***&́\" ́_ \té ́'**>\t'\t\r*́ \r \"\"\" ́é\r&́*́***",
     "name" : "Generated 092"
   },
@@ -855,17 +855,17 @@
     "name" : "Generated 097"
   },
   {
-    "html" : "<p>\\a&quot; ́&amp;***&lt;  _ ​*́* *ba__  \\&́\t *́é</p>",
+    "html" : "<p>\\a&quot; ́&amp;**<em>&lt;  _ ​*́</em> *ba__  \\&́\t *́é</p>",
     "markdown" : "\r\n\\a\" ́&***<  _\r​*́* *ba__  \\&́\t *́é",
     "name" : "Generated 098"
   },
   {
-    "html" : "<p>&amp;*** &lt;  👩🏽‍💻 ́_ é\\&amp;\\é&lt;\téb&́  &quot;__\\👩🏽‍💻​a_ ́a​*_  </p>",
+    "html" : "<p>&amp;*** &lt;  👩🏽‍💻 ́_ é\\&amp;\\é&lt;\téb&́  &quot;_<em>\\👩🏽‍💻​a_ ́a​*</em>  </p>",
     "markdown" : "&***\r\n<  👩🏽‍💻 ́_\ré\\&\\é<\téb&́  \"__\\👩🏽‍💻​a\\_ ́a​*_  ",
     "name" : "Generated 099"
   },
   {
-    "html" : "<p>b<strong>&amp; ́&quot;</strong>👩🏽‍💻​**́*aa👩🏽‍💻é__&amp;  b*b*​* \ta ́éé&quot;&quot; b** ́</p>",
+    "html" : "<p>b<strong>&amp; ́&quot;</strong>👩🏽‍💻​<em>*́</em>aa👩🏽‍💻é__&amp;  b<em>b</em>​* \ta ́éé&quot;&quot; b** ́</p>",
     "markdown" : "b__& ́\"__👩🏽‍💻​**́*aa👩🏽‍💻é__&  b*b*​*\n\ta ́éé\"\" b** ́",
     "name" : "Generated 100"
   },
@@ -1023,5 +1023,120 @@
     "html" : "<h1>One</h1>\n<h2>Two</h2>\n<p>Three</p>\n<h3>Four</h3>",
     "markdown" : "# One\n\nTwo\n---\nThree\n\n### Four",
     "name" : "Mixed headings and text"
+  },
+  {
+    "html" : "<p><em>one</em> and <em>two</em></p>",
+    "markdown" : "*one* and _two_",
+    "name" : "Italic asterisks and underscores"
+  },
+  {
+    "html" : "<p><em><strong>both</strong></em></p>",
+    "markdown" : "___both___",
+    "name" : "Combined underscore emphasis"
+  },
+  {
+    "html" : "<p><strong>bold <em>italic</em> bold</strong></p>",
+    "markdown" : "**bold *italic* bold**",
+    "name" : "Italic inside bold"
+  },
+  {
+    "html" : "<p><em>italic <strong>bold</strong> italic</em></p>",
+    "markdown" : "*italic **bold** italic*",
+    "name" : "Bold inside italic"
+  },
+  {
+    "html" : "<p><strong>bold <em>both</em></strong></p>",
+    "markdown" : "**bold *both***",
+    "name" : "Shared closing marker bold outer"
+  },
+  {
+    "html" : "<p><em>italic <strong>both</strong></em></p>",
+    "markdown" : "*italic **both***",
+    "name" : "Shared closing marker italic outer"
+  },
+  {
+    "html" : "<p><em><strong>both</strong> italic</em></p>",
+    "markdown" : "***both** italic*",
+    "name" : "Split combined closer"
+  },
+  {
+    "html" : "<p><del>struck</del> and normal</p>",
+    "markdown" : "~~struck~~ and normal",
+    "name" : "Strikethrough"
+  },
+  {
+    "html" : "<p><del>strike <strong>bold</strong> and <em>italic</em></del></p>",
+    "markdown" : "~~strike **bold** and *italic*~~",
+    "name" : "Nested styles in strikethrough"
+  },
+  {
+    "html" : "<p><em><strong><del>all</del></strong></em></p>",
+    "markdown" : "~~***all***~~",
+    "name" : "All three styles"
+  },
+  {
+    "html" : "<p><strong>bold</strong><em>italic</em></p>",
+    "markdown" : "**bold***italic*",
+    "name" : "Consecutive style change"
+  },
+  {
+    "html" : "<p>~~unfinished</p>",
+    "markdown" : "~~unfinished",
+    "name" : "Unmatched strike delimiter"
+  },
+  {
+    "html" : "<p>~one~ ~~~three~~~</p>",
+    "markdown" : "~one~ ~~~three~~~",
+    "name" : "Single and triple tildes literal"
+  },
+  {
+    "html" : "<p>~~no~~</p>",
+    "markdown" : "\\~~no~~",
+    "name" : "Escaped tildes"
+  },
+  {
+    "html" : "<p>foo_bar_baz</p>",
+    "markdown" : "foo_bar_baz",
+    "name" : "Intraword underscores literal"
+  },
+  {
+    "html" : "<p><em>a line</em></p>",
+    "markdown" : "*a\nline*",
+    "name" : "Italic soft break"
+  },
+  {
+    "html" : "<p><del>a<br>b</del></p>",
+    "markdown" : "~~a  \nb~~",
+    "name" : "Strikethrough hard break"
+  },
+  {
+    "html" : "<p>*a</p>\n<p>b*</p>",
+    "markdown" : "*a\n\nb*",
+    "name" : "No emphasis across blocks"
+  },
+  {
+    "html" : "<h1><em><strong><del>Title</del></strong></em></h1>",
+    "markdown" : "# ~~***Title***~~",
+    "name" : "Heading with all formats"
+  },
+  {
+    "html" : "<p><del>&lt;script&gt;&amp;</del></p>",
+    "markdown" : "~~<script>&~~",
+    "name" : "Inert HTML within strike"
+  },
+  {
+    "html" : "<p><strong>A<em>B</em></strong><em>C</em></p>",
+    "markdown" : "**A*B****C*",
+    "name" : "Overlapping emphasis transitions"
+  },
+  {
+    "html" : "<p><em>A<strong>B</strong></em><strong>C</strong></p>",
+    "markdown" : "*A**B*****C**",
+    "name" : "Overlapping strong transitions"
+  },
+  {
+    "html" : "<p><strong>A<em>B</em> C</strong></p>",
+    "markdown" : "**A*B* C**",
+    "name" : "Bold and italic without whitespace"
   }
 ]

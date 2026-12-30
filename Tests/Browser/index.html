@@ -19,7 +19,7 @@
             results.textContent += 'PASS '+name+'\n';
         } catch (error) {
             failures.push({name,error:String(error)});
-            results.textContent += 'FAIL '+name+': '+error+'\n';
+            results.textContent += 'FAIL '+name+': '+(error.stack || error)+'\n';
         } finally {
             fixture.replaceChildren();
         }
