@@ -52,3 +52,10 @@ support editing and round trips where appropriate.
 - [x] Add editing, saving and autosave to PackdownMac with the standard PackdownWeb WASM component.
 - [x] Expose formatting, mode and table commands in native Mac menus; keep unavailable actions visible but disabled.
 - [ ] Develop PackdownUI, a native SwiftUI editor using PackdownCore.
+- [ ] Add a small standalone Swift CLI (`packdown`) using PackdownCore, for
+  occasional rendering by non-Swift applications. Read Markdown from stdin
+  (optionally a file), write safe HTML to stdout and report failures on stderr
+  with a nonzero exit status. Use standard Swift release builds for macOS and
+  Linux; verify output parity with PackdownCore, Unicode, empty input and failure
+  handling. No HTTP service or long-running process. Defer until an actual
+  caller needs it.
