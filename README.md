@@ -8,6 +8,7 @@ One portable engine. Markdown stays Markdown, in both source and rich-text views
 
 - **PackdownCore** — stoppable syntax event stream, document model, safe rendering and serialization.
 - **PackdownWeb** — embeddable browser editor, linked into your Swift/WASM application.
+- **Packdown Highlighter** — optional standalone Embedded Swift WASM viewer enhancement; initial JSON string wrapping and visual newline/tab escapes.
 - **PackdownMac** — native Markdown document editor using PackdownWeb, with contextual format menus.
 - **PackdownUI** (future) — native SwiftUI editor.
 - **PackdownJS** — tiny, dependency-free browser renderer with identical HTML output to PackdownCore. No WASM required.
@@ -28,6 +29,17 @@ Early prototype: paragraphs, line breaks, headings, bold, italic, strikethrough,
 
 Run `Tools/test-parity.sh` to test Swift and JavaScript against the same rendering fixtures. With the Swift WASM SDK, Node.js and
 Binaryen installed, run `Tools/build-demo.sh` and open the generated `demo.html` directly in your browser. The demo uses experimental Embedded Swift; use `--standard` for a regular WASM build.
+For the independent JSON viewer, run `Tools/build-highlighter.sh` (matching
+Swift WASM Embedded SDK and Binaryen required). Copy its generated
+`.build/packdown-highlighter/assets/` to a web server and opt in with
+`<script type="module" src="highlighter.js"></script>`. The module loads its own
+WASM and CSS only on pages containing `<pre><code class="language-json">`.
+It preserves source text, supports a locally remembered Pretty/Raw view, and does not require PackdownWeb or JavaScriptKit.
+Run `node Tools/test-highlighter.mjs` for the independent Chromium tests.
+Pretty JSON also adapts collection layout using its size, original whitespace,
+and neighbouring array items. Raw and copying retain the exact original
+source. Other languages and interactive collection disclosure are planned.
+
 Run `Tools/test-browser.mjs` with Chrome installed for browser tests. Run `node Benchmarks/javascript.mjs` after building PackdownJS to measure renderer performance.
 On macOS, `Tools/build-mac.sh` bundles the standard Swift WASM editor and builds the signed Packdown app. The generated editor resource is required for subsequent Xcode builds. Run `Tools/test-mac.sh` to test document editing and saving in WebKit. See [TODO.md](TODO.md) for upcoming work.
 

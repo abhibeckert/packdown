@@ -1,0 +1,345 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+pre { max-width: 380px; overflow-x: auto; font: 16px/1.5 monospace; padding: 10px }
+</style></head><body>
+<pre><code class="language-json" id="json"></code></pre>
+<pre><code class="language-json" id="invalid">{"bad":</code></pre>
+<pre><code class="language-php" id="other">echo "test";</code></pre>
+<script type="module">
+const source = String.raw`{
+  "notes": "First line\nSecond line\twith café and 😀 and a very long value that is not supposed to scroll out of view. A deliberatelylongunbrokenstringlongerthanthewidthofthecodeblock and a literal \\n and \\t, and \"quotes\".",
+  "crs": "A\rB\r\nC\\r\\r\\nD",
+  "count": 42,
+  "truth": true,
+  "falsehood": false,
+  "empty": null,
+  "literal": "true false null"
+}
+`;
+const code = document.getElementById('json');
+const expectedInitialMode = localStorage.getItem('packdown.viewer.json.mode') === 'raw' ? 'raw' : 'pretty';
+code.textContent = source;
+const coldStart = performance.now();
+const {enhanceJSON} = await import('/highlighter.js');
+await enhanceJSON();
+const results = ['INFO cold load and first enhancement: ' + (performance.now()-coldStart).toFixed(2) + ' ms'];
+const check = (condition, label) => results.push((condition ? 'PASS ' : 'FAIL ') + label);
+check(code.classList.contains('packdown-json'), 'standalone module enhances JSON');
+const pre = code.parentElement;
+const pretty = pre.querySelector('button[data-mode="pretty"]'), raw = pre.querySelector('button[data-mode="raw"]');
+window.initialJsonMode = pre.dataset.packdownJsonMode;
+check(pre.dataset.packdownJsonMode === expectedInitialMode, 'remembered or default display mode');
+check(pre.querySelector('[role="group"]').getAttribute('aria-label') === 'JSON display mode', 'accessible segmented control');
+pretty.click();
+check(pretty.getAttribute('aria-pressed') === 'true' && raw.getAttribute('aria-pressed') === 'false', 'Pretty selected');
+check(getComputedStyle(pretty).backgroundColor === 'rgb(128, 128, 128)' && getComputedStyle(pretty).color === 'rgb(255, 255, 255)', 'selected segment is medium grey with white text');
+check(getComputedStyle(pre.querySelector('.packdown-json-switch')).borderWidth === '0px' && getComputedStyle(raw).borderWidth === '0px', 'toolbar leaves actual shadow visible, no simulated border');
+pre.style.setProperty('--packdown-code-toolbar-background','#f5f4f0');
+check(getComputedStyle(raw).backgroundColor === 'rgb(245, 244, 240)', 'inactive segment has opaque host surface');
+check(getComputedStyle(pre.querySelector('.packdown-json-switch')).boxShadow !== 'none' && getComputedStyle(raw).boxShadow === 'none' && getComputedStyle(pretty).boxShadow === 'none', 'raised shadow is on the entire toolbar, not individual buttons');
+pre.style.removeProperty('--packdown-code-toolbar-background');
+check(getComputedStyle(pre.querySelector('.packdown-json-switch')).borderRadius === '0px 2px 0px 3px' && getComputedStyle(raw).borderTopRightRadius === '2px', 'toolbar top-right radius accounts for inset and bottom-left remains rounded');
+check(getComputedStyle(pre).boxShadow === 'rgba(0, 0, 0, 0.3) 0px 1.5px 3px 0px inset' && getComputedStyle(pre).borderRadius === '3px', 'code surface uses offset inset shadow and 3px radius');
+pre.style.colorScheme = 'light';
+check(getComputedStyle(pre).backgroundColor === 'rgba(0, 0, 0, 0.05)', 'light code surface has 5 percent black tint');
+pre.style.colorScheme = 'dark';
+check(getComputedStyle(pre).backgroundColor === 'rgba(255, 255, 255, 0.15)', 'dark code surface has 15 percent white tint');
+pre.style.removeProperty('color-scheme');
+const toolbar = pre.querySelector('.packdown-json-toolbar');
+const firstLine = document.createRange();
+firstLine.setStart(code.firstChild, 0); firstLine.setEnd(code.firstChild, 1);
+check(getComputedStyle(toolbar).float === 'right' && firstLine.getBoundingClientRect().top < toolbar.getBoundingClientRect().bottom, 'floating toolbar shares the first line');
+check(getComputedStyle(pre).padding === '5px' && getComputedStyle(toolbar).marginTop === '-4px' && getComputedStyle(toolbar).marginRight === '-4px', '5px padding with 1px toolbar inset');
+check(Math.abs(pre.getBoundingClientRect().right-toolbar.getBoundingClientRect().right-1) < .5 && Math.abs(toolbar.getBoundingClientRect().top-pre.getBoundingClientRect().top-1) < .5, 'toolbar sits 1px down and left of top-right corner');
+check(getComputedStyle(document.getElementById('other').parentElement).boxShadow.includes('inset'), 'non-JSON code surface is styled too');
+check(code.textContent === source, 'exact source remains in DOM');
+const breaks = [...document.querySelectorAll('.packdown-json-newline')];
+check(breaks.map(n=>n.textContent).join('|') === String.raw`\n|\r|\r\n`, 'LF and CR and CRLF each create one break; escaped backslashes stay literal');
+check([...code.querySelectorAll('.packdown-json-string')].every(s=>s.querySelectorAll('.packdown-json-quote').length === 2), 'only delimiters get quote styling');
+check(getComputedStyle(code.querySelector('.packdown-json-quote')).opacity === '0.4' && getComputedStyle(breaks[0].firstElementChild).opacity === '0.4', 'quote and whitespace syntax use 40 percent opacity');
+const quoteStyle = getComputedStyle(code.querySelector('.packdown-json-quote'));
+const escapeStyle = getComputedStyle(breaks[0].firstElementChild);
+check(quoteStyle.zoom === '0.7' && quoteStyle.display === 'inline-block' && quoteStyle.verticalAlign === 'top', 'Pretty quotes use 70 percent zoom and top alignment');
+check(escapeStyle.zoom === '0.7' && escapeStyle.display === 'inline-block' && escapeStyle.verticalAlign === 'baseline', 'Pretty escape syntax uses 70 percent zoom and baseline alignment');
+check(document.querySelectorAll('.packdown-json-tab').length === 1, 'only actual tab escape marked');
+const number = code.querySelector('.packdown-json-number');
+check(number.textContent === '42', 'numeric token preserved');
+const keywords = [...code.querySelectorAll('.packdown-json-keyword')];
+check(keywords.map(node=>node.textContent).join('|') === 'true|false|null', 'only actual JSON keywords have keyword styling');
+pre.style.colorScheme = 'light';
+check(getComputedStyle(number).color === 'rgb(24, 59, 128)', 'light number colour is dark blue');
+check(getComputedStyle(keywords[0]).color === 'rgb(99, 24, 47)', 'light keyword colour is dark maroon');
+pre.style.colorScheme = 'dark';
+check(getComputedStyle(number).color === 'rgb(185, 211, 255)', 'dark number colour is pale blue');
+check(getComputedStyle(keywords[0]).color === 'rgb(241, 192, 204)', 'dark keyword colour is pale maroon');
+pre.style.removeProperty('color-scheme');
+check(!document.getElementById('invalid').classList.contains('packdown-json'), 'malformed JSON remains untouched');
+check(!document.getElementById('other').classList.contains('packdown-json'), 'non-JSON remains untouched');
+const value = code.querySelector('.packdown-json-value');
+const colorKey = code.querySelector('.packdown-json-key');
+pre.style.colorScheme = 'light';
+pre.style.color = '#000';
+check(getComputedStyle(value).color === 'rgb(0, 0, 0)' && getComputedStyle(colorKey).color === 'rgb(25, 101, 42)', 'light string values use black; keys retain green');
+pre.style.colorScheme = 'dark';
+pre.style.color = '#f0e8df';
+check(getComputedStyle(value).color === 'rgb(240, 232, 223)' && getComputedStyle(colorKey).color === 'rgb(163, 216, 149)', 'dark string values inherit near-white; keys retain green');
+pre.style.removeProperty('color-scheme');
+pre.style.removeProperty('color');
+const valueRect = value.getBoundingClientRect();
+check(pre.scrollWidth <= pre.clientWidth + 1, 'long strings wrap without horizontal scrolling');
+const newline = value.querySelector('.packdown-json-newline');
+const next = newline.nextSibling;
+const range = document.createRange();
+range.setStart(next, 0);
+range.setEnd(next, 1);
+const second = range.getBoundingClientRect();
+check(second.top > newline.getBoundingClientRect().top, 'escaped newline creates visual line break');
+check(Math.abs(second.left-valueRect.left)<2, 'wrapped line aligns to value');
+const firstText = value.querySelector('.packdown-json-quote').nextSibling;
+range.setStart(firstText, 0);
+range.setEnd(firstText, 1);
+check(Math.abs(range.getBoundingClientRect().left - second.left) < 2, 'first string character aligns with continuation lines');
+const valueFirstTop = range.getBoundingClientRect().top;
+const notesKey = code.querySelector('.packdown-json-key');
+const noteText = notesKey.querySelector('.packdown-json-quote').nextSibling;
+range.setStart(noteText, 0); range.setEnd(noteText, 1);
+check(Math.abs(range.getBoundingClientRect().top - valueFirstTop) < 1, 'multiline string first text baseline aligns with key');
+check(getComputedStyle(notesKey).marginBottom === '3px' &&
+      getComputedStyle(value).marginBottom === '3px', 'Pretty property rows have bottom margin');
+check(Math.abs(second.top - valueFirstTop - parseFloat(getComputedStyle(value).lineHeight)) < 2, 'wrapped value lines keep ordinary line spacing');
+const closingQuote = [...value.querySelectorAll('.packdown-json-quote')].at(-1);
+const lastText = closingQuote.previousSibling;
+range.setStart(lastText,lastText.length-1); range.setEnd(lastText,lastText.length);
+const finalTextTop = range.getBoundingClientRect().top;
+const comma = value.querySelector('.packdown-json-trailing');
+range.selectNodeContents(comma);
+check(comma.textContent === ',' && Math.abs(range.getBoundingClientRect().top - finalTextTop)<1, 'trailing comma follows last string line, not first baseline');
+
+const crlf = breaks[2];
+const afterCRLF = crlf.nextSibling;
+range.setStart(afterCRLF, 0);
+range.setEnd(afterCRLF, 1);
+const crlfHeight = range.getBoundingClientRect().top - crlf.getBoundingClientRect().top;
+check(Math.abs(crlfHeight-parseFloat(getComputedStyle(value).lineHeight)) < 2, 'CRLF has one visual line break');
+const tab = value.querySelector('.packdown-json-tab');
+const following = tab.nextSibling;
+range.setStart(following, 0);
+range.setEnd(following, 1);
+check(range.getBoundingClientRect().left > tab.getBoundingClientRect().left + 2*8, 'escaped tab creates visual indentation');
+function copy(selectionRange) {
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(selectionRange);
+    const data = new DataTransfer();
+    const event = new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true});
+    code.dispatchEvent(event);
+    return data.getData('text/plain');
+}
+range.selectNodeContents(code);
+check(copy(range) === source, 'full copy preserves raw bytes');
+range.selectNodeContents(pre);
+check(copy(range) === source, 'copying entire pre excludes toggle labels');
+raw.click();
+check(raw.getAttribute('aria-pressed') === 'true' && pre.dataset.packdownJsonMode === 'raw', 'Raw selected');
+check(getComputedStyle(code).whiteSpace === 'pre' && getComputedStyle(value).display === 'inline', 'Raw keeps original whitespace and no wrapping');
+check(getComputedStyle(notesKey).marginBottom === '3px' && getComputedStyle(value).marginBottom === '3px', 'Raw retains 3px visual property spacing');
+check(getComputedStyle(newline, '::after').content === 'none', 'Raw has no visual line break');
+check(getComputedStyle(newline.firstElementChild).zoom === '1' && getComputedStyle(newline.firstElementChild).display === 'inline', 'Raw escape syntax retains source dimensions');
+check(getComputedStyle(code.querySelector('.packdown-json-quote')).zoom === '1', 'Raw quotes retain source dimensions');
+check(parseFloat(getComputedStyle(value.querySelector('.packdown-json-quote')).marginInlineStart) === 0, 'Raw opening quote has no negative margin');
+check(localStorage.getItem('packdown.viewer.json.mode') === 'raw', 'Raw saved to localStorage');
+range.selectNodeContents(code);
+check(copy(range) === source, 'Raw copy preserves exact source');
+pretty.click();
+check(getComputedStyle(newline, '::after').content !== 'none', 'Pretty restores visual line break');
+range.selectNodeContents(value);
+range.setEndAfter([...value.querySelectorAll('.packdown-json-quote')].at(-1));
+check(copy(range) === JSON.stringify(JSON.parse(source).notes), 'value copy preserves escape text');
+range.setStart(newline.firstElementChild.firstChild, 0);range.setEnd(next, 6);
+check(copy(range) === '\\nSecond', 'partial copy across visual newline preserves raw substring');
+const dynamic = document.createElement('pre');const dynamicCode = document.createElement('code');
+dynamicCode.className='language-json';dynamicCode.textContent='{"x":"a\\nb"}';
+dynamic.append(dynamicCode);document.body.append(dynamic);
+await new Promise(resolve=>setTimeout(resolve,100));
+check(dynamicCode.classList.contains('packdown-json'), 'dynamic JSON insertion enhanced');
+raw.click();
+check(dynamic.dataset.packdownJsonMode === 'raw' && dynamic.querySelector('button[data-mode="raw"]').getAttribute('aria-pressed') === 'true', 'viewer preference shared across JSON blocks');
+pretty.click();
+const escapedSource = String.raw`{"url":"https:\/\/example.test\/bookings\/42","unicode":"Caf\u00e9 \ud83d\ude00 \\u00e9 \uD800 \u000a","other":"\" \b \f"}`;
+const unicodePre = document.createElement('pre'), unicodeCode = document.createElement('code');
+unicodeCode.className = 'language-json';
+unicodeCode.textContent = escapedSource;
+unicodePre.append(unicodeCode);
+document.body.append(unicodePre);
+await enhanceJSON(unicodePre);
+const unicodeTokens = [...unicodeCode.querySelectorAll('.packdown-json-unicode')];
+check(unicodeTokens.map(t=>t.textContent).join('') === 'é😀', 'Pretty decodes Unicode scalar and surrogate pair to glyphs');
+check(unicodeTokens.map(t=>t.dataset.raw).join('|') === String.raw`\u00e9|\ud83d\ude00`, 'Unicode retains original escape spelling and case');
+check(unicodeCode.textContent.includes(String.raw`\\u00e9`) && unicodeCode.textContent.includes(String.raw`\uD800`) && unicodeCode.textContent.includes(String.raw`\u000a`), 'literal backslash, lone surrogate and invisible control stay readable');
+const slashTokens = [...unicodeCode.querySelectorAll('.packdown-json-escaped-punctuation')];
+check(slashTokens.some(t=>t.textContent === String.raw`\/`) && slashTokens.some(t=>t.textContent === String.raw`\\`) && slashTokens.some(t=>t.textContent === String.raw`\"`) && slashTokens.every(t=>getComputedStyle(t.firstElementChild).opacity==='0.4' && t.firstElementChild.textContent==='\\'), 'escaped slash, backslash and quote have faded syntax only');
+check([...unicodeCode.querySelectorAll('.packdown-json-other-escape')].map(t=>t.textContent).join('|') === String.raw`\uD800|\u000a|\b|\f`, 'other escapes and non-displayable Unicode get highlighted');
+range.selectNodeContents(unicodeCode);
+check(copy(range) === escapedSource, 'Pretty Unicode whole-block copy is exact');
+range.selectNodeContents(unicodeTokens[0]);
+check(copy(range) === String.raw`\u00e9`, 'copying the visible é alone returns its source escape');
+range.setStart(unicodeTokens[1].firstChild, 0);
+range.setEnd(unicodeTokens[1].firstChild, 1);
+check(copy(range) === String.raw`\ud83d\ude00`, 'partial surrogate glyph selection returns the complete source pair');
+range.setStart(unicodeTokens[0].firstChild, 0);
+range.setEnd(unicodeTokens[1].firstChild, 2);
+check(copy(range) === String.raw`\u00e9 \ud83d\ude00`, 'copy across decoded glyphs preserves intervening source');
+raw.click();
+check(unicodeCode.textContent === escapedSource && unicodeTokens[0].textContent === String.raw`\u00e9`, 'Raw restores exact original Unicode text and spacing');
+range.selectNodeContents(unicodeCode);
+check(copy(range) === escapedSource, 'Raw Unicode copy is exact');
+const digits = unicodeTokens[0].lastChild;
+range.setStart(digits, 1);
+range.setEnd(digits, 3);
+check(copy(range) === '0e', 'Raw permits exact partial escape selection');
+pretty.click();
+check(unicodeTokens.map(t=>t.textContent).join('') === 'é😀', 'switching back restores glyphs');
+const alignedSource = String.raw`{
+  "id": 1,
+  "name":  "Example",
+  "email":true,
+  "url": "example",
+  "unicode": "café",
+  "escapes": "some",
+  "notes": "another example",
+  "paid": true,
+  "refund": false,
+  "balance": -12.50,
+  "rate": 2.5e-3,
+  "isolatedExtremelyWideKey": "no padding",
+  "next":null,
+  "last": {"x":2},
+  "longGroupOne": 3,
+  "longGroupTwo": "Four",
+  "cafe": "one",
+  "caf\u00e9": "two",
+  "node": {
+    "a": 1,
+    "bcd": 2
+  }
+}`;
+const alignedPre = document.createElement('pre'), alignedCode = document.createElement('code');
+alignedPre.style.maxWidth = '650px';
+alignedCode.className = 'language-json';
+alignedCode.textContent = alignedSource;
+alignedPre.append(alignedCode);
+document.body.append(alignedPre);
+await enhanceJSON(alignedPre);
+const points = new Map();
+for (const key of alignedCode.querySelectorAll('.packdown-json-key')) {
+    const gap = key.nextElementSibling?.nextElementSibling;
+    if (gap?.classList.contains('packdown-json-align-gap')) points.set(key.textContent.slice(1,-1), gap);
+}
+const aligned = names => names.every(name=>points.get(name)?.hasAttribute('data-aligned')) &&
+    Math.max(...names.map(n=>points.get(n).getBoundingClientRect().right)) -
+    Math.min(...names.map(n=>points.get(n).getBoundingClientRect().right)) < 1;
+const ordinaryKeys = ['id','name','email','url','unicode','escapes','notes','paid','refund','balance','rate'];
+check(aligned(ordinaryKeys), 'all ordinary keys including id and unicode share one column');
+const widest = Math.max(...ordinaryKeys.map(n=>points.get(n).previousElementSibling.getBoundingClientRect().right));
+const cellProbe = document.createElement('span');
+cellProbe.style.cssText = 'position:absolute;visibility:hidden;display:inline-block;width:1ch';
+alignedCode.append(cellProbe);
+const cellWidth = cellProbe.getBoundingClientRect().width;
+cellProbe.remove();
+check(Math.abs(points.get('id').getBoundingClientRect().right-widest-cellWidth)<.5, 'alignment fits widest rendered key plus one cell without grid rounding');
+check(!points.get('isolatedExtremelyWideKey').hasAttribute('data-aligned'), 'single wide key stays unaligned');
+check(aligned(['next','last']), 'short keys after the outlier form a new aligned group');
+check(aligned(['longGroupOne','longGroupTwo']), 'consecutive wide keys form their own group');
+check(aligned(['cafe','café','node']), 'decoded Unicode key uses measured width to align with similar rendered keys');
+check(aligned(['a','bcd']), 'nested object has its own aligned key group');
+check(points.get('longGroupOne').getBoundingClientRect().right > points.get('id').getBoundingClientRect().right, 'wide group does not increase earlier short group column');
+const longValue = points.get('longGroupTwo').nextElementSibling;
+check(Math.abs(longValue.getBoundingClientRect().left-points.get('longGroupTwo').getBoundingClientRect().right)<1, 'aligned string value starts at the shared stop');
+range.selectNodeContents(alignedCode);
+check(copy(range) === alignedSource, 'Pretty alignment copies original spaces and compact structures exactly');
+raw.click();
+check(alignedCode.textContent === alignedSource && !alignedCode.querySelector('[data-aligned]'), 'Raw clears alignment without changing source');
+range.selectNodeContents(alignedCode);
+check(copy(range) === alignedSource, 'Raw aligned document copies exact source');
+pretty.click();
+check(aligned(['id','name','email']), 'Pretty restores key groups after mode change');
+// Exercise actual geometry, not merely the planned layout metadata.
+async function layoutBlock(source) {
+    const pre = document.createElement('pre'), block = document.createElement('code');
+    pre.style.maxWidth = '850px';
+    block.className = 'language-json'; block.textContent = source;
+    pre.append(block); document.body.append(pre);
+    await enhanceJSON(pre);
+    return block;
+}
+function keyPosition(block, name) {
+    const key = [...block.querySelectorAll('.packdown-json-key')].find(key => key.textContent === '"' + name + '"');
+    return key.getBoundingClientRect();
+}
+const compactSource = '{"details":{"count":2,"total":63.00,"currency":"AUD"},"short":[1,2],"items":[{"a":1,"b":2},{"c":3,"d":4,"e":5}],"duplicate":1,"duplicate":2}';
+const compact = await layoutBlock(compactSource);
+const punctuation = [...compact.querySelectorAll('.packdown-json-punctuation')];
+check(['{','}','[',']',':',','].every(mark=>punctuation.some(node=>node.textContent.trim()===mark)), 'all structural punctuation has separate styling');
+compact.parentElement.style.color='#000';
+check(punctuation.every(node=>getComputedStyle(node).color===getComputedStyle(punctuation[0]).color && getComputedStyle(node).color!==getComputedStyle(compact).color), 'light structural punctuation is graphite');
+const lightPunctuation = getComputedStyle(punctuation[0]).color;
+compact.parentElement.style.color='#fff';
+check(punctuation.every(node=>getComputedStyle(node).color===getComputedStyle(punctuation[0]).color && getComputedStyle(node).color!==lightPunctuation && getComputedStyle(node).color!==getComputedStyle(compact).color), 'dark structural punctuation lightens with inherited text colour');
+compact.parentElement.style.removeProperty('color');
+check(keyPosition(compact,'total').top > keyPosition(compact,'count').top &&
+    keyPosition(compact,'currency').top > keyPosition(compact,'total').top,
+    'compact details expanded into separate property rows');
+check(Math.abs(keyPosition(compact,'count').left - keyPosition(compact,'details').left - 2*cellWidth) < 1,
+    'expanded nested object uses two-space indentation');
+const a = keyPosition(compact,'a'), b = keyPosition(compact,'b'), c = keyPosition(compact,'c'), d = keyPosition(compact,'d');
+check(b.top > a.top && d.top > c.top && Math.abs(a.left-c.left)<1,
+    'mixed-size objects in an array share expanded layout');
+const shortNumbers = [...compact.querySelectorAll('.packdown-json-number')].filter(n=>n.textContent==='1'||n.textContent==='2');
+const shortKey = keyPosition(compact,'short');
+const inlineNumbers = shortNumbers.filter(n=>Math.abs(n.getBoundingClientRect().top-shortKey.top)<=3);
+check(inlineNumbers.length===2, 'short primitive array stays inline');
+range.selectNodeContents(compact);
+check(copy(range)===compactSource && compact.textContent===compactSource,
+    'Pretty compact document keeps duplicate keys, number spelling and source whitespace');
+const countKey = [...compact.querySelectorAll('.packdown-json-key')].find(k=>k.textContent==='"count"');
+const currencyValue = [...compact.querySelectorAll('.packdown-json-value')].find(v=>v.textContent==='"AUD"');
+range.setStartBefore(countKey); range.setEndAfter(currencyValue);
+check(copy(range)==='"count":2,"total":63.00,"currency":"AUD"',
+    'partial selection across generated structural whitespace copies exact original substring');
+const mixedSource = '{\r\n\t"inline":{"one":1,"two":2,"three":3},\r\n\t"expanded":{\r\n\t\t"first":1,\r\n\t\t"second":2\r\n\t},\r\n\t"largeInline":{"longKey":"a deliberately long string value to make inline display impractical"}\r\n}';
+const mixed = await layoutBlock(mixedSource);
+check(Math.abs(keyPosition(mixed,'one').top-keyPosition(mixed,'three').top)<2,
+    'mixed source respects a deliberately compact short object');
+check(keyPosition(mixed,'second').top > keyPosition(mixed,'first').top,
+    'mixed source respects a deliberately expanded object');
+check(keyPosition(mixed,'longKey').top > keyPosition(mixed,'largeInline').top,
+    'source compactness is not a hard rule for large content');
+const bareCompact = await layoutBlock('{"inline":{"one":1,"two":2,"three":3}}');
+check(keyPosition(bareCompact,'three').top>keyPosition(bareCompact,'one').top,
+    'wholly compact JSON ignores source compactness bias');
+range.selectNodeContents(mixed);
+check(copy(range)===mixedSource, 'Pretty preserves original tabs and CRLF on copy');
+raw.click();
+check(compact.textContent===compactSource && mixed.textContent===mixedSource &&
+    getComputedStyle(compact.querySelector('.packdown-json-visual-gap'),'::before').content==='none',
+    'Raw restores original structural whitespace');
+range.selectNodeContents(mixed);
+check(copy(range)===mixedSource, 'Raw copies original mixed source exactly');
+pretty.click();
+check(keyPosition(compact,'total').top>keyPosition(compact,'count').top,
+    'switching back restores planned expanded layout');
+const timings = [];
+for (let i=0; i<20; i++) {
+    const pre = document.createElement('pre'), block = document.createElement('code');
+    block.className = 'language-json'; block.textContent = source;
+    pre.append(block); document.body.append(pre);
+    const start = performance.now();
+    await enhanceJSON(pre);
+    timings.push(performance.now() - start);
+    pre.remove();
+}
+timings.sort((a,b)=>a-b);
+results.push('INFO warm example rendering median: ' + timings[10].toFixed(2) + ' ms');
+raw.click();
+window.testResults = results;
+</script></body></html>
