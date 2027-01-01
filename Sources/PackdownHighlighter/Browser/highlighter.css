@@ -141,10 +141,19 @@ pre[data-packdown-json-mode="pretty"] .packdown-json-align-gap[data-aligned] {
 
 /* Space apart property rows without adding leading to their wrapped text.
    The multiline value also carries the margin down to its final line. */
-.packdown-json .packdown-json-key {
+.packdown-json .packdown-json-key-cell {
     display: inline-block;
     vertical-align: baseline;
     margin-block-end: var(--packdown-json-property-spacing);
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-key-cell {
+    max-inline-size: min(100%, max(5ch, calc(100% - var(--packdown-json-key-prefix, 0) * 1ch - 6ch)));
+    overflow-wrap: anywhere;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-key .packdown-json-quote {
+    /* Inline quote typography lets the text wrap naturally instead of
+       treating the shrunk quote as a separate unbreakable box. */
+    display: inline;
 }
 .packdown-json .packdown-json-property-value {
     margin-block-end: var(--packdown-json-property-spacing);
@@ -173,6 +182,8 @@ pre[data-packdown-json-mode="pretty"] .packdown-json-align-gap[data-aligned]::be
 pre[data-packdown-json-mode="pretty"] .packdown-json-fold {
     display: block;
     position: relative;
+    /* A parent's drag height must not become a nested fold's preview. */
+    --packdown-json-preview-size: calc(1.5lh + var(--packdown-json-property-spacing) + 4px);
 }
 pre[data-packdown-json-mode="pretty"] .packdown-json-fold-body {
     display: block;
@@ -205,13 +216,17 @@ pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .pac
     opacity: .55;
 }
 pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-fold-body {
-    max-block-size: calc(1.5lh + var(--packdown-json-property-spacing) + 4px);
+    max-block-size: var(--packdown-json-preview-size, calc(1.5lh + var(--packdown-json-property-spacing) + 4px));
     overflow: hidden;
     /* The last four pixels are real, serrated clipping, not a fade. */
     mask-image: linear-gradient(#000, #000), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 4'%3E%3Cpath d='M0 0H8L4 4Z'/%3E%3C/svg%3E");
     mask-size: 100% calc(100% - 4px), 8px 4px;
     mask-position: left top, calc((var(--packdown-json-indent) - 1.5) * 1ch) bottom;
     mask-repeat: no-repeat, repeat-x;
+}
+/* A long array initially exposes substantially more than a manual fold. */
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-auto-collapsed] > .packdown-json-fold-body {
+    --packdown-json-preview-size: calc(8.5lh + 4px);
 }
 pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-animating] > .packdown-json-fold-body {
     overflow: hidden;
@@ -226,9 +241,11 @@ pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .pac
     inset-inline-start: calc((var(--packdown-json-indent) - 1.5) * 1ch);
     inset-inline-end: 0;
     inset-block-end: -1px;
-    block-size: 12px;
+    block-size: 18px;
     z-index: 2;
-    cursor: pointer;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
     filter: drop-shadow(0 1.5px 3px rgb(0 0 0 / .3));
 }
 pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-tear::before {
@@ -237,8 +254,13 @@ pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .pac
     inset: auto 0 0;
     block-size: 5px;
     background: currentColor;
-    opacity: .38;
+    opacity: .24;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 .5L4 4.5L8 .5' fill='none' stroke='black' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E") bottom left / 8px 5px repeat-x;
+}
+@media (prefers-color-scheme: dark) {
+    pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-tear::before {
+        opacity: .38;
+    }
 }
 pre[data-packdown-json-mode="pretty"] .packdown-json-tear:focus-visible {
     outline: 1px solid currentColor;

@@ -53,6 +53,46 @@ try {
     if (!result) throw new Error('Test timeout: '+await evaluate('document.body.innerText'));
     console.log(result.join('\n'));
     if (result.some(r=>r.startsWith('FAIL'))) process.exitCode=1;
+    // Use real browser-level touch input in addition to the fixture's
+    // synthetic pointer tests. This checks capture and touch-action.
+    const command=(method,params)=>new Promise(resolve=>{
+        const requestId=++id;
+        pending.set(requestId,m=>resolve(m));
+        socket.send(JSON.stringify({id:requestId,method,params}));
+    });
+    await command('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+    await evaluate(`(() => {
+        const pre=document.querySelector('pre.packdown-json-block');
+        pre.querySelector('[data-mode="pretty"]').click();
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        fold.firstElementChild.click();
+        return true;
+    })()`);
+    await delay(250);
+    await evaluate(`(() => {
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        fold.lastElementChild.scrollIntoView({block:'center'});
+        return true;
+    })()`);
+    await delay(150);
+    const coordinates=await evaluate(`(() => {
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        const edge=fold.lastElementChild.getBoundingClientRect();
+        return {x:Math.round(edge.left+Math.min(edge.width/2,100)),y:Math.round(edge.bottom-4),height:fold.children[1].getBoundingClientRect().height};
+    })()`);
+    await command('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:coordinates.x,y:coordinates.y,id:1}]});
+    await command('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:coordinates.x,y:coordinates.y+60,id:1}]});
+    await command('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await delay(100);
+    const dragged=await evaluate(`(() => {
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        return {height:fold.children[1].getBoundingClientRect().height,collapsed:fold.hasAttribute('data-collapsed')};
+    })()`);
+    if (!dragged.collapsed || Math.abs(dragged.height-coordinates.height-60)>2) {
+        console.error('FAIL real touch drag',coordinates,dragged); process.exitCode=1;
+    } else console.log('PASS real browser touch drag resizes the preview');
+    await command('Emulation.setTouchEmulationEnabled',{enabled:false});
+    await evaluate("document.querySelector('pre.packdown-json-block [data-mode=raw]').click()");
     const reloadId=++id;
     await new Promise(resolve=>{pending.set(reloadId,resolve);socket.send(JSON.stringify({id:reloadId,method:'Page.reload',params:{ignoreCache:true}}));});
     let mode;

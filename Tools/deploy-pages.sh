@@ -24,11 +24,20 @@ mkdir -p "$site"
 python3 - "$site" <<'PY'
 from pathlib import Path
 import html
+import hashlib
 import sys
 site = Path(sys.argv[1])
 template = Path('Tools/pages-template.html').read_text()
 sample = html.escape(Path('Tools/demo-json.json').read_text(), quote=False)
-(site / 'index.html').write_text(template.replace('<!-- JSON_SAMPLE -->', sample))
+# The module propagates its query to the WASM and stylesheet. A fresh
+# deployment must not reuse the previous preview's cached code.
+assets = Path('.build/packdown-highlighter/assets')
+digest = hashlib.sha256()
+for name in ('highlighter.js', 'highlighter.css', 'highlighter.wasm'):
+    digest.update((assets / name).read_bytes())
+module = 'highlighter.js?v=' + digest.hexdigest()[:12]
+(site / 'index.html').write_text(template.replace('<!-- JSON_SAMPLE -->', sample)
+    .replace('src="highlighter.js"', 'src="' + module + '"'))
 PY
 cp demo.html packdown.svg "$site/"
 for file in highlighter.js highlighter.css highlighter.wasm; do

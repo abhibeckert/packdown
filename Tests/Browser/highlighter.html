@@ -57,7 +57,7 @@ const breaks = [...document.querySelectorAll('.packdown-json-newline')];
 check(breaks.map(n=>n.textContent).join('|') === String.raw`\n|\r|\r\n`, 'LF and CR and CRLF each create one break; escaped backslashes stay literal');
 check([...code.querySelectorAll('.packdown-json-string')].every(s=>s.querySelectorAll('.packdown-json-quote').length === 2), 'only delimiters get quote styling');
 check(getComputedStyle(code.querySelector('.packdown-json-quote')).opacity === '0.4' && getComputedStyle(breaks[0].firstElementChild).opacity === '0.4', 'quote and whitespace syntax use 40 percent opacity');
-const quoteStyle = getComputedStyle(code.querySelector('.packdown-json-quote'));
+const quoteStyle = getComputedStyle(code.querySelector('.packdown-json-value .packdown-json-quote'));
 const escapeStyle = getComputedStyle(breaks[0].firstElementChild);
 check(quoteStyle.zoom === '0.7' && quoteStyle.display === 'inline-block' && quoteStyle.verticalAlign === 'top', 'Pretty quotes use 70 percent zoom and top alignment');
 check(escapeStyle.zoom === '0.7' && escapeStyle.display === 'inline-block' && escapeStyle.verticalAlign === 'baseline', 'Pretty escape syntax uses 70 percent zoom and baseline alignment');
@@ -104,7 +104,7 @@ const notesKey = code.querySelector('.packdown-json-key');
 const noteText = notesKey.querySelector('.packdown-json-quote').nextSibling;
 range.setStart(noteText, 0); range.setEnd(noteText, 1);
 check(Math.abs(range.getBoundingClientRect().top - valueFirstTop) < 1, 'multiline string first text baseline aligns with key');
-check(getComputedStyle(notesKey).marginBottom === '3px' &&
+check(getComputedStyle(notesKey.parentElement).marginBottom === '3px' &&
       getComputedStyle(value).marginBottom === '3px', 'Pretty property rows have bottom margin');
 check(Math.abs(second.top - valueFirstTop - parseFloat(getComputedStyle(value).lineHeight)) < 2, 'wrapped value lines keep ordinary line spacing');
 const closingQuote = [...value.querySelectorAll('.packdown-json-quote')].at(-1);
@@ -142,7 +142,7 @@ check(copy(range) === source, 'copying entire pre excludes toggle labels');
 raw.click();
 check(raw.getAttribute('aria-pressed') === 'true' && pre.dataset.packdownJsonMode === 'raw', 'Raw selected');
 check(getComputedStyle(code).whiteSpace === 'pre' && getComputedStyle(value).display === 'inline', 'Raw keeps original whitespace and no wrapping');
-check(getComputedStyle(notesKey).marginBottom === '3px' && getComputedStyle(value).marginBottom === '3px', 'Raw retains 3px visual property spacing');
+check(getComputedStyle(notesKey.parentElement).marginBottom === '3px' && getComputedStyle(value).marginBottom === '3px', 'Raw retains 3px visual property spacing');
 check(getComputedStyle(newline, '::after').content === 'none', 'Raw has no visual line break');
 check(getComputedStyle(newline.firstElementChild).zoom === '1' && getComputedStyle(newline.firstElementChild).display === 'inline', 'Raw escape syntax retains source dimensions');
 check(getComputedStyle(code.querySelector('.packdown-json-quote')).zoom === '1', 'Raw quotes retain source dimensions');
@@ -232,7 +232,7 @@ document.body.append(alignedPre);
 await enhanceJSON(alignedPre);
 const points = new Map();
 for (const key of alignedCode.querySelectorAll('.packdown-json-key')) {
-    const gap = key.nextElementSibling?.nextElementSibling;
+    const gap = key.parentElement.nextElementSibling;
     if (gap?.classList.contains('packdown-json-align-gap')) points.set(key.textContent.slice(1,-1), gap);
 }
 const aligned = names => names.every(name=>points.get(name)?.hasAttribute('data-aligned')) &&
@@ -240,7 +240,7 @@ const aligned = names => names.every(name=>points.get(name)?.hasAttribute('data-
     Math.min(...names.map(n=>points.get(n).getBoundingClientRect().right)) < 1;
 const ordinaryKeys = ['id','name','email','url','unicode','escapes','notes','paid','refund','balance','rate'];
 check(aligned(ordinaryKeys), 'all ordinary keys including id and unicode share one column');
-const widest = Math.max(...ordinaryKeys.map(n=>points.get(n).previousElementSibling.getBoundingClientRect().right));
+const widest = Math.max(...ordinaryKeys.map(n=>points.get(n).previousElementSibling.querySelector('.packdown-json-colon').getBoundingClientRect().right));
 const cellProbe = document.createElement('span');
 cellProbe.style.cssText = 'position:absolute;visibility:hidden;display:inline-block;width:1ch';
 alignedCode.append(cellProbe);
@@ -276,6 +276,35 @@ function keyPosition(block, name) {
     const key = [...block.querySelectorAll('.packdown-json-key')].find(key => key.textContent === '"' + name + '"');
     return key.getBoundingClientRect();
 }
+const narrowSource = '{\n  "nested": {\n    "anExtraordinarilyLongKeyThatShouldNotAlignWithOtherKeys": true,\n    "name": "Example"\n  }\n}';
+const narrow = await layoutBlock(narrowSource);
+const narrowPre = narrow.parentElement;
+narrowPre.style.maxWidth = '300px';
+window.dispatchEvent(new Event('resize'));
+await new Promise(requestAnimationFrame);
+await new Promise(requestAnimationFrame);
+const wideKey = [...narrow.querySelectorAll('.packdown-json-key')].find(k=>k.textContent.includes('anExtraordinarily'));
+const keyQuotes = wideKey.querySelectorAll('.packdown-json-quote');
+const keyText = keyQuotes[0].nextSibling;
+const longKeyRange = document.createRange();
+longKeyRange.setStart(keyText, 0); longKeyRange.setEnd(keyText, 1);
+const firstKeyChar = longKeyRange.getBoundingClientRect();
+longKeyRange.setStart(keyText,keyText.length-1); longKeyRange.setEnd(keyText,keyText.length);
+const lastKeyChar = longKeyRange.getBoundingClientRect();
+const keyColon = wideKey.nextElementSibling;
+const nextKey = keyPosition(narrow,'name');
+check(lastKeyChar.top > firstKeyChar.top && Math.abs(firstKeyChar.left-nextKey.left) < cellWidth,
+    'long mobile key wraps at its nested indentation');
+check(lastKeyChar.left >= wideKey.parentElement.getBoundingClientRect().left &&
+    narrowPre.scrollWidth <= narrowPre.clientWidth+1, 'wrapped mobile key stays out of indentation guides and horizontal scrolling');
+check(Math.abs(keyQuotes[0].getBoundingClientRect().top-firstKeyChar.top)<parseFloat(getComputedStyle(wideKey).lineHeight)/2 &&
+    Math.abs(keyQuotes[1].getBoundingClientRect().top-lastKeyChar.top)<parseFloat(getComputedStyle(wideKey).lineHeight)/2 &&
+    Math.abs(keyColon.getBoundingClientRect().top-lastKeyChar.top)<2, 'mobile key keeps quotes and colon on their text lines');
+range.selectNodeContents(narrow);
+check(copy(range)===narrowSource, 'wrapped mobile key copies exact source');
+raw.click();
+check(narrow.textContent===narrowSource && narrowPre.scrollWidth>narrowPre.clientWidth, 'Raw mobile key preserves one unwrapped source line');
+pretty.click();
 const compactSource = '{"details":{"count":2,"total":63.00,"currency":"AUD"},"short":[1,2],"items":[{"a":1,"b":2},{"c":3,"d":4,"e":5}],"duplicate":1,"duplicate":2}';
 const compact = await layoutBlock(compactSource);
 const punctuation = [...compact.querySelectorAll('.packdown-json-punctuation')];
@@ -354,7 +383,7 @@ const secondKey = keyPosition(foldedCode,'two');
 check(nestedBody.getBoundingClientRect().bottom - secondKey.top >= parseFloat(getComputedStyle(nestedBody).fontSize)*.5,
     'fold preview includes visibly half the second property line after row spacing');
 foldedCode.parentElement.style.fontSize='24px';
-check(getComputedStyle(foldedCode.querySelector('.packdown-json-key')).marginBottom==='4.5px',
+check(getComputedStyle(foldedCode.querySelector('.packdown-json-key-cell')).marginBottom==='4.5px',
     'property spacing scales with code font size');
 foldedCode.parentElement.style.removeProperty('font-size');
 check(nestedGuide.getAttribute('aria-expanded')==='false' && nestedGuide.getAttribute('aria-label').startsWith('Expand'),
@@ -395,6 +424,67 @@ tear.click();
 await new Promise(resolve=>setTimeout(resolve,250));
 check(!nestedFold.hasAttribute('data-collapsed') && document.activeElement===nestedGuide &&
     getComputedStyle(tear).display==='none', 'clicking the torn edge animates expansion and retains keyboard focus');
+
+// Initial long-array previews, touch/mouse resizing, keyboard and Raw.
+const longArraySource = JSON.stringify({short:['A4','A5'],long:Array.from({length:40},(_,i)=>'B'+(i+1))});
+const arrayCode = await layoutBlock(longArraySource);
+const arrayFold = [...arrayCode.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+const arrayGuide = arrayFold.firstElementChild, arrayBody = arrayGuide.nextElementSibling, arrayEdge = arrayBody.nextElementSibling;
+const arrayLine = parseFloat(getComputedStyle(arrayBody).lineHeight);
+const automaticHeight = arrayBody.getBoundingClientRect().height;
+check(arrayFold.hasAttribute('data-auto-collapsed') && arrayFold.hasAttribute('data-collapsed') &&
+    Math.abs(automaticHeight-8.5*arrayLine-4)<1 &&
+    arrayBody.scrollHeight>automaticHeight*2, 'very long arrays auto-fold to a generous 8.5-line preview');
+check(![...arrayCode.querySelectorAll('.packdown-json-fold')].some(f=>f.dataset.summary==='array (2 items)'),
+    'short arrays stay inline beside a long folded array');
+check(getComputedStyle(arrayEdge).touchAction==='none' && getComputedStyle(arrayEdge).cursor==='ns-resize' &&
+    parseFloat(getComputedStyle(arrayEdge,'::before').opacity)===(matchMedia('(prefers-color-scheme: dark)').matches ? .38 : .24),
+    'cut edge is a touch drag handle with subtler light-mode line');
+function pointer(target,type,y,pointerType='touch') {
+    target.dispatchEvent(new PointerEvent(type,{pointerId:7,isPrimary:true,pointerType,button:0,clientY:y,bubbles:true,cancelable:true}));
+}
+pointer(arrayEdge,'pointerdown',100);
+pointer(arrayEdge,'pointermove',160);
+pointer(arrayEdge,'pointerup',160);
+arrayEdge.click(); // Browsers may dispatch click at the end of a drag.
+check(arrayFold.hasAttribute('data-collapsed') && !arrayFold.hasAttribute('data-auto-collapsed') &&
+    Math.abs(arrayBody.getBoundingClientRect().height-automaticHeight-60)<1,
+    'touch drag reveals additional content without accidentally expanding');
+const draggedHeight = arrayBody.getBoundingClientRect().height;
+await new Promise(resolve=>setTimeout(resolve,0));
+pointer(arrayEdge,'pointerdown',200,'mouse');
+pointer(arrayEdge,'pointermove',165,'mouse');
+pointer(arrayEdge,'pointerup',165,'mouse');
+check(Math.abs(arrayBody.getBoundingClientRect().height-draggedHeight+35)<1,
+    'mouse drag upwards reveals less content');
+const resizedHeight = arrayBody.getBoundingClientRect().height;
+await new Promise(resolve=>setTimeout(resolve,0));
+pointer(arrayEdge,'pointerdown',200);
+pointer(arrayEdge,'pointermove',250);
+pointer(arrayEdge,'pointercancel',250);
+check(Math.abs(arrayBody.getBoundingClientRect().height-resizedHeight)<1, 'cancelled touch restores preceding preview height');
+raw.click();
+range.selectNodeContents(arrayCode);
+check(copy(range)===longArraySource && getComputedStyle(arrayEdge).display==='none', 'Raw shows full long array and exact source');
+pretty.click();
+check(Math.abs(arrayBody.getBoundingClientRect().height-resizedHeight)<1, 'Pretty restores manually dragged preview across mode changes');
+arrayEdge.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+check(Math.abs(arrayBody.getBoundingClientRect().height-resizedHeight-arrayLine)<1, 'keyboard users can resize by one line');
+pointer(arrayEdge,'pointerdown',100);
+pointer(arrayEdge,'pointermove',2000);
+pointer(arrayEdge,'pointerup',2000);
+check(!arrayFold.hasAttribute('data-collapsed') && arrayGuide.getAttribute('aria-expanded')==='true',
+    'dragging all the way down fully expands the array');
+arrayGuide.click();
+await new Promise(resolve=>setTimeout(resolve,250));
+check(Math.abs(arrayBody.getBoundingClientRect().height-1.5*arrayLine-7)<1 &&
+    !arrayFold.hasAttribute('data-auto-collapsed'), 'manual collapse of a long array uses the smaller preview');
+range.selectNodeContents(arrayCode);
+check(copy(range)===longArraySource, 'dragged and automatically folded arrays preserve exact copy');
+arrayGuide.click();
+await new Promise(resolve=>setTimeout(resolve,250));
+raw.click(); pretty.click();
+check(!arrayFold.hasAttribute('data-collapsed'), 'manual expansion does not auto-fold again');
 
 const timings = [];
 for (let i=0; i<20; i++) {
