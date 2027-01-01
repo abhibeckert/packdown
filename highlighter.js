@@ -94,6 +94,25 @@ try {
 } catch { /* Storage is optional. */ }
 let foldID = 0;
 const foldAnimations = new WeakMap();
+function minimumPreviewHeight(body) {
+    const style = getComputedStyle(body);
+    return 1.5 * parseFloat(style.lineHeight) + .1875 * parseFloat(style.fontSize) + 4;
+}
+function stopFoldAnimation(fold) {
+    foldAnimations.get(fold)?.cancel();
+    foldAnimations.delete(fold);
+    fold.removeAttribute('data-animating');
+}
+function resizeFoldPreview(fold, height) {
+    const body = fold.children[1];
+    const full = body.scrollHeight;
+    const minimum = Math.min(full, minimumPreviewHeight(body));
+    const next = Math.max(minimum, Math.min(full, height));
+    stopFoldAnimation(fold);
+    fold.removeAttribute('data-auto-collapsed');
+    fold.style.setProperty('--packdown-json-preview-size', next + 'px');
+    return next >= full - 1;
+}
 function refreshFoldGuides(code) {
     const guides = code.querySelectorAll('.packdown-json-guide');
     for (const guide of guides) {
@@ -101,14 +120,24 @@ function refreshFoldGuides(code) {
         const body = guide.nextElementSibling;
         const edge = body.nextElementSibling;
         const hidden = !!fold.parentElement.closest('.packdown-json-fold[data-collapsed]');
+        // Auto-fold only once, on the first Pretty layout. An explicit
+        // expansion, drag or Raw/Pretty switch must not trigger it again.
+        if (mode === 'pretty' && fold.hasAttribute('data-auto-pending')) {
+            const count = Number(fold.dataset.autoPending);
+            fold.removeAttribute('data-auto-pending');
+            const lineHeight = parseFloat(getComputedStyle(body).lineHeight);
+            if ((count >= 20 || body.scrollHeight > 24 * lineHeight) &&
+                body.scrollHeight > 10 * lineHeight) {
+                fold.dataset.collapsed = '';
+                fold.dataset.autoCollapsed = '';
+            }
+        }
         const collapsed = fold.hasAttribute('data-collapsed');
         guide.tabIndex = mode === 'pretty' && !hidden ? 0 : -1;
         if (hidden && mode === 'pretty') guide.setAttribute('aria-hidden', 'true');
         else guide.removeAttribute('aria-hidden');
         if (mode === 'pretty') {
-            const style = getComputedStyle(body);
-            const previewHeight = 1.5 * parseFloat(style.lineHeight) + .1875 * parseFloat(style.fontSize) + 4;
-            guide.disabled = !collapsed && body.scrollHeight <= previewHeight + 1;
+            guide.disabled = !collapsed && body.scrollHeight <= minimumPreviewHeight(body) + 1;
         }
         guide.setAttribute('aria-expanded', String(!collapsed));
         guide.setAttribute('aria-label', (collapsed ? 'Expand ' : 'Collapse ') + fold.dataset.summary);
@@ -116,15 +145,16 @@ function refreshFoldGuides(code) {
         edge.tabIndex = mode === 'pretty' && collapsed && !hidden ? 0 : -1;
         edge.setAttribute('aria-hidden', String(mode !== 'pretty' || !collapsed || hidden));
         edge.setAttribute('aria-label', 'Expand ' + fold.dataset.summary);
-        edge.title = edge.getAttribute('aria-label');
+        edge.title = edge.getAttribute('aria-label') + ' (drag to resize)';
     }
 }
 function setFold(fold, collapsed, animate = true) {
     const body = fold.children[1];
     const before = body.getBoundingClientRect().height;
-    foldAnimations.get(fold)?.cancel();
-    foldAnimations.delete(fold);
-    fold.removeAttribute('data-animating');
+    stopFoldAnimation(fold);
+    fold.removeAttribute('data-auto-pending');
+    fold.removeAttribute('data-auto-collapsed');
+    fold.style.removeProperty('--packdown-json-preview-size');
     fold.toggleAttribute('data-collapsed', collapsed);
     const after = body.getBoundingClientRect().height;
     const code = fold.closest('code');
@@ -150,6 +180,7 @@ function addFold(collection, depth) {
     const noun = object ? (collection.count === 1 ? 'property' : 'properties') : (collection.count === 1 ? 'item' : 'items');
     fold.dataset.summary = (object ? 'object' : 'array') + ' (' + collection.count + ' ' + noun + ')';
     fold.style.setProperty('--packdown-json-indent', 2 * depth);
+    if (!object) fold.dataset.autoPending = collection.count;
     const guide = document.createElement('button');
     guide.type = 'button';
     guide.className = 'packdown-json-guide';
@@ -159,7 +190,59 @@ function addFold(collection, depth) {
     edge.type = 'button';
     edge.className = 'packdown-json-tear';
     edge.setAttribute('aria-controls', body.id);
+    let drag, suppressClick = false;
+    edge.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0 || drag) return;
+        drag = {
+            id: event.pointerId, y: event.clientY,
+            height: body.getBoundingClientRect().height,
+            preview: fold.style.getPropertyValue('--packdown-json-preview-size'),
+            automatic: fold.hasAttribute('data-auto-collapsed'),
+            moved: false, full: false
+        };
+        // Capture on touch and mouse so the handle keeps following the
+        // finger even when the cut moves away from its starting position.
+        try { edge.setPointerCapture(event.pointerId); } catch { /* Pointer already ended. */ }
+    });
+    edge.addEventListener('pointermove', event => {
+        if (!drag || event.pointerId !== drag.id) return;
+        const delta = event.clientY - drag.y;
+        if (!drag.moved && Math.abs(delta) < 4) return;
+        drag.moved = true;
+        drag.full = resizeFoldPreview(fold, drag.height + delta);
+        event.preventDefault();
+    });
+    function finishDrag(event, cancelled) {
+        if (!drag || event.pointerId !== drag.id) return;
+        const previous = drag;
+        drag = undefined;
+        if (!previous.moved) return;
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 0);
+        if (cancelled) {
+            fold.toggleAttribute('data-auto-collapsed', previous.automatic);
+            if (previous.preview) fold.style.setProperty('--packdown-json-preview-size', previous.preview);
+            else fold.style.removeProperty('--packdown-json-preview-size');
+        } else if (previous.full) {
+            setFold(fold, false, false);
+            if (document.activeElement === edge) guide.focus();
+        }
+        refreshFoldGuides(fold.closest('code'));
+    }
+    edge.addEventListener('pointerup', event => finishDrag(event, false));
+    edge.addEventListener('pointercancel', event => finishDrag(event, true));
+    edge.addEventListener('lostpointercapture', event => finishDrag(event, true));
+    edge.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        const delta = parseFloat(getComputedStyle(body).lineHeight) * (event.key === 'ArrowDown' ? 1 : -1);
+        if (resizeFoldPreview(fold, body.getBoundingClientRect().height + delta)) {
+            setFold(fold, false, false);
+            guide.focus();
+        } else refreshFoldGuides(fold.closest('code'));
+    });
     edge.addEventListener('click', () => {
+        if (suppressClick) return;
         const focused = document.activeElement === edge;
         setFold(fold, false);
         if (focused) guide.focus();
@@ -453,19 +536,24 @@ function render(code, wasm) {
                     }
                     string.append(content);
                 }
-                target.append(string);
                 if (key) {
                     const colonToken = tokens[++i], valueToken = tokens[i + 1];
                     const colon = span('packdown-json-colon packdown-json-punctuation');
                     if (colonToken.rawGap) colon.append(visualGap(colonToken.rawGap, ''));
                     colon.append(colonToken.text);
                     const separator = visualGap(valueToken.rawGap, valueToken.prettyGap, 'packdown-json-align-gap');
-                    target.append(colon, separator);
+                    // Keep the key and colon in one wrapping cell. Its width
+                    // accounts for indentation, so long names cannot push an
+                    // opening quote onto its own line or wrap into the guide.
+                    const keyCell = span('packdown-json-key-cell');
+                    keyCell.style.setProperty('--packdown-json-key-prefix', token.parent.expanded ? token.prefix : 0);
+                    keyCell.append(string, colon);
+                    target.append(keyCell, separator);
                     pendingProperty = {key: string, colon, gap: separator, valueToken, spaced: true};
                     if (token.parent.expanded) token.parent.group.push(pendingProperty);
                     // The separator was emitted as part of the property.
                     valueToken.rawGap = valueToken.prettyGap = '';
-                }
+                } else target.append(string);
             }
         }
         if (trailing) output.append(visualGap(trailing, ''));
