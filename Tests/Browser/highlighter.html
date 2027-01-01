@@ -435,6 +435,15 @@ const automaticHeight = arrayBody.getBoundingClientRect().height;
 check(arrayFold.hasAttribute('data-auto-collapsed') && arrayFold.hasAttribute('data-collapsed') &&
     Math.abs(automaticHeight-8.5*arrayLine-4)<1 &&
     arrayBody.scrollHeight>automaticHeight*2, 'very long arrays auto-fold to a generous 8.5-line preview');
+check(getComputedStyle(arrayBody).overflowY==='auto' && getComputedStyle(arrayBody).overscrollBehaviorY==='contain' &&
+    arrayBody.tabIndex===0 && arrayBody.getAttribute('aria-label').startsWith('Scrollable preview'),
+    'collapsed contents are an independently scrollable keyboard-accessible region');
+arrayBody.scrollTop=120;
+check(arrayBody.scrollTop>0 && Math.abs(arrayBody.getBoundingClientRect().height-automaticHeight)<1,
+    'scrolling reveals hidden contents without changing preview height');
+range.selectNodeContents(arrayCode);
+check(copy(range)===longArraySource, 'scrolled preview copies complete original JSON');
+arrayBody.scrollTop=0;
 check(![...arrayCode.querySelectorAll('.packdown-json-fold')].some(f=>f.dataset.summary==='array (2 items)'),
     'short arrays stay inline beside a long folded array');
 check(getComputedStyle(arrayEdge).touchAction==='none' && getComputedStyle(arrayEdge).cursor==='ns-resize' &&

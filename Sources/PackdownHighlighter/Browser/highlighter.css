@@ -217,12 +217,20 @@ pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .pac
 }
 pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-fold-body {
     max-block-size: var(--packdown-json-preview-size, calc(1.5lh + var(--packdown-json-property-spacing) + 4px));
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y pinch-zoom;
+    scrollbar-width: thin;
     /* The last four pixels are real, serrated clipping, not a fade. */
     mask-image: linear-gradient(#000, #000), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 4'%3E%3Cpath d='M0 0H8L4 4Z'/%3E%3C/svg%3E");
     mask-size: 100% calc(100% - 4px), 8px 4px;
     mask-position: left top, calc((var(--packdown-json-indent) - 1.5) * 1ch) bottom;
     mask-repeat: no-repeat, repeat-x;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold-body:focus-visible {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
 }
 /* A long array initially exposes substantially more than a manual fold. */
 pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-auto-collapsed] > .packdown-json-fold-body {
@@ -241,7 +249,7 @@ pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .pac
     inset-inline-start: calc((var(--packdown-json-indent) - 1.5) * 1ch);
     inset-inline-end: 0;
     inset-block-end: -1px;
-    block-size: 18px;
+    block-size: 22px;
     z-index: 2;
     cursor: ns-resize;
     touch-action: none;

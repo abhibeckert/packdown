@@ -42,7 +42,7 @@ Pretty JSON also adapts collection layout using its size, original whitespace,
 and neighbouring array items. Raw and copying retain the exact original
 source. Click a pale indentation guide to animate a multiline collection
 into a one-and-a-half-line torn-paper preview. Click the cut edge or guide
-to expand it again, or drag the edge to resize the preview. Very long arrays start with an eight-and-a-half-line preview. Raw always
+to expand it again, or drag the edge to resize the preview. Scroll inside a folded preview to read other contents without expanding it. Very long arrays start with an eight-and-a-half-line preview. Raw always
 shows all source. Other languages are planned.
 
 Run `Tools/test-browser.mjs` with Chrome installed for browser tests. Run `node Benchmarks/javascript.mjs` after building PackdownJS to measure renderer performance.

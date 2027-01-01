@@ -91,6 +91,43 @@ try {
     if (!dragged.collapsed || Math.abs(dragged.height-coordinates.height-60)>2) {
         console.error('FAIL real touch drag',coordinates,dragged); process.exitCode=1;
     } else console.log('PASS real browser touch drag resizes the preview');
+    const scrollTarget=await evaluate(`(() => {
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        const body=fold.children[1], bounds=body.getBoundingClientRect();
+        return {x:Math.round(bounds.left+Math.min(bounds.width/2,100)),y:Math.round(bounds.bottom-30),height:bounds.height,page:scrollY};
+    })()`);
+    await command('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:scrollTarget.x,y:scrollTarget.y,id:2}]});
+    for (let delta=15;delta<=60;delta+=15) {
+        await command('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:scrollTarget.x,y:scrollTarget.y-delta,id:2}]});
+        await delay(40);
+    }
+    await command('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await delay(300);
+    const scrolled=await evaluate(`(() => {
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        return {scroll:fold.children[1].scrollTop,height:fold.children[1].getBoundingClientRect().height,page:scrollY};
+    })()`);
+    if (scrolled.scroll<=0 || Math.abs(scrolled.height-scrollTarget.height)>1 || Math.abs(scrolled.page-scrollTarget.page)>2) {
+        console.error('FAIL real touch scroll inside preview',scrollTarget,scrolled); process.exitCode=1;
+    } else console.log('PASS real touch swipe scrolls the preview without resizing or scrolling the page');
+    const edgeTarget=await evaluate(`(() => {
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        const body=fold.children[1],edge=fold.lastElementChild.getBoundingClientRect();
+        body.scrollTop=100;
+        return {x:Math.round(edge.left+Math.min(edge.width/2,100)),y:Math.round(edge.bottom-4),height:body.getBoundingClientRect().height,scroll:body.scrollTop,page:scrollY};
+    })()`);
+    await command('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:edgeTarget.x,y:edgeTarget.y,id:3}]});
+    await command('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:edgeTarget.x,y:edgeTarget.y+40,id:3}]});
+    await command('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await delay(150);
+    const resizedScrolled=await evaluate(`(() => {
+        const fold=[...document.querySelectorAll('.packdown-json-fold')].find(f=>f.dataset.summary==='array (40 items)');
+        return {height:fold.children[1].getBoundingClientRect().height,scroll:fold.children[1].scrollTop,page:scrollY,collapsed:fold.hasAttribute('data-collapsed')};
+    })()`);
+    if (!resizedScrolled.collapsed || Math.abs(resizedScrolled.height-edgeTarget.height-40)>2 ||
+        Math.abs(resizedScrolled.scroll-edgeTarget.scroll)>2 || Math.abs(resizedScrolled.page-edgeTarget.page)>2) {
+        console.error('FAIL touch resize on scrolled preview',edgeTarget,resizedScrolled); process.exitCode=1;
+    } else console.log('PASS touching the serration resizes without scrolling the preview or page');
     await command('Emulation.setTouchEmulationEnabled',{enabled:false});
     await evaluate("document.querySelector('pre.packdown-json-block [data-mode=raw]').click()");
     const reloadId=++id;
