@@ -139,6 +139,15 @@ function refreshFoldGuides(code) {
         if (mode === 'pretty') {
             guide.disabled = !collapsed && body.scrollHeight <= minimumPreviewHeight(body) + 1;
         }
+        if (mode === 'pretty' && collapsed && !hidden) {
+            body.tabIndex = 0;
+            body.setAttribute('role', 'region');
+            body.setAttribute('aria-label', 'Scrollable preview of ' + fold.dataset.summary);
+        } else {
+            body.removeAttribute('tabindex');
+            body.removeAttribute('role');
+            body.removeAttribute('aria-label');
+        }
         guide.setAttribute('aria-expanded', String(!collapsed));
         guide.setAttribute('aria-label', (collapsed ? 'Expand ' : 'Collapse ') + fold.dataset.summary);
         guide.title = guide.getAttribute('aria-label');
@@ -190,9 +199,10 @@ function addFold(collection, depth) {
     edge.type = 'button';
     edge.className = 'packdown-json-tear';
     edge.setAttribute('aria-controls', body.id);
-    let drag, suppressClick = false;
+    let drag, suppressClickUntil = 0;
     edge.addEventListener('pointerdown', event => {
         if (!event.isPrimary || event.button !== 0 || drag) return;
+        suppressClickUntil = 0;
         drag = {
             id: event.pointerId, y: event.clientY,
             height: body.getBoundingClientRect().height,
@@ -212,13 +222,20 @@ function addFold(collection, depth) {
         drag.full = resizeFoldPreview(fold, drag.height + delta);
         event.preventDefault();
     });
+    // Safari can otherwise begin a native pan before a moving handle
+    // receives its next pointer event. Disable the native gesture only on
+    // the cut edge; the adjacent preview remains a native scroll region.
+    edge.addEventListener('touchmove', event => {
+        if (drag && event.cancelable) event.preventDefault();
+    }, {passive: false});
     function finishDrag(event, cancelled) {
         if (!drag || event.pointerId !== drag.id) return;
         const previous = drag;
         drag = undefined;
         if (!previous.moved) return;
-        suppressClick = true;
-        setTimeout(() => { suppressClick = false; }, 0);
+        // Some touch browsers synthesize a delayed click after a drag.
+        // A new pointerdown immediately clears the guard for a real tap.
+        suppressClickUntil = performance.now() + 500;
         if (cancelled) {
             fold.toggleAttribute('data-auto-collapsed', previous.automatic);
             if (previous.preview) fold.style.setProperty('--packdown-json-preview-size', previous.preview);
@@ -242,7 +259,7 @@ function addFold(collection, depth) {
         } else refreshFoldGuides(fold.closest('code'));
     });
     edge.addEventListener('click', () => {
-        if (suppressClick) return;
+        if (performance.now() < suppressClickUntil) return;
         const focused = document.activeElement === edge;
         setFold(fold, false);
         if (focused) guide.focus();
