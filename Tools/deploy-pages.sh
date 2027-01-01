@@ -21,14 +21,28 @@ Tools/build-demo.sh
 Tools/build-highlighter.sh
 site="$root/.build/packdown-pages"
 mkdir -p "$site"
+# The public guide showcases the full Swift renderer, not the deliberately
+# minimal PackdownJS component. Compile a demo-only native rendering helper.
+compiler=${SWIFTC_BIN:-swiftc}
+if [ -z "${SWIFTC_BIN:-}" ] && [ -n "${SWIFT_BIN:-}" ] && [ -x "$(dirname "$SWIFT_BIN")/swiftc" ]; then
+    compiler="$(dirname "$SWIFT_BIN")/swiftc"
+fi
+helper="$root/.build/packdown-demo-renderer"
+if [ "$(uname)" = Darwin ]; then
+    set -- -sdk "$(xcrun --sdk macosx --show-sdk-path)"
+else
+    set --
+fi
+"$compiler" "$@" -parse-as-library Sources/PackdownCore/*.swift Tools/render-demo.swift -o "$helper"
+node --input-type=module -e 'import {demoMarkdown} from "./Tools/demo-content.mjs"; process.stdout.write(demoMarkdown())' > "$site/guide.md"
+"$helper" < "$site/guide.md" > "$site/guide.html"
 python3 - "$site" <<'PY'
 from pathlib import Path
-import html
 import hashlib
 import sys
 site = Path(sys.argv[1])
 template = Path('Tools/pages-template.html').read_text()
-sample = html.escape(Path('Tools/demo-json.json').read_text(), quote=False)
+content = (site / 'guide.html').read_text()
 # The module propagates its query to the WASM and stylesheet. A fresh
 # deployment must not reuse the previous preview's cached code.
 assets = Path('.build/packdown-highlighter/assets')
@@ -36,10 +50,14 @@ digest = hashlib.sha256()
 for name in ('highlighter.js', 'highlighter.css', 'highlighter.wasm'):
     digest.update((assets / name).read_bytes())
 module = 'highlighter.js?v=' + digest.hexdigest()[:12]
-(site / 'index.html').write_text(template.replace('<!-- JSON_SAMPLE -->', sample)
+(site / 'index.html').write_text(template.replace('<!-- MARKDOWN_DEMO -->', content)
     .replace('src="highlighter.js"', 'src="' + module + '"'))
 PY
 cp demo.html packdown.svg "$site/"
+if [ -f DemoAssets/packdown-mac.png ]; then
+    mkdir -p "$site/DemoAssets"
+    cp DemoAssets/packdown-mac.png "$site/DemoAssets/"
+fi
 for file in highlighter.js highlighter.css highlighter.wasm; do
     cp ".build/packdown-highlighter/assets/$file" "$site/"
 done
@@ -63,8 +81,13 @@ else
     git -C "$work" init -b gh-pages
     git -C "$work" remote add origin "$remote"
 fi
-cp "$site/index.html" "$site/demo.html" "$site/packdown.svg" "$site/highlighter.js" "$site/highlighter.css" "$site/highlighter.wasm" "$site/.nojekyll" "$work/"
-git -C "$work" add -- index.html demo.html packdown.svg highlighter.js highlighter.css highlighter.wasm .nojekyll
+cp "$site/index.html" "$site/guide.md" "$site/demo.html" "$site/packdown.svg" "$site/highlighter.js" "$site/highlighter.css" "$site/highlighter.wasm" "$site/.nojekyll" "$work/"
+git -C "$work" add -- index.html guide.md demo.html packdown.svg highlighter.js highlighter.css highlighter.wasm .nojekyll
+if [ -f DemoAssets/packdown-mac.png ]; then
+    mkdir -p "$work/DemoAssets"
+    cp "$site/DemoAssets/packdown-mac.png" "$work/DemoAssets/"
+    git -C "$work" add -- DemoAssets/packdown-mac.png
+fi
 if git -C "$work" diff --cached --quiet; then
     echo 'Demo already up to date.'
 else

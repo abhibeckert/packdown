@@ -10,23 +10,30 @@
         body { max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
         h1 { display: flex; align-items: center; gap: .5em; margin-bottom: .5em; }
         h1 img { inline-size: 1.5em; }
-        h2 { margin-bottom: .25em; }
+        h2 { margin-top: 1.8em; margin-bottom: .25em; }
+        h3 { margin-bottom: .25em; }
+        .demo-guide img { max-inline-size: 100%; height: auto; }
+        .demo-guide img[src="packdown.svg"] { width: 72px; }
+        .demo-guide img[src$="packdown-mac.png"] { width: min(100%, 700px); }
+        .demo-guide table { border-collapse: collapse; width: 100%; margin-block: 1rem; }
+        .demo-guide :is(th,td) { border: 1px solid color-mix(in srgb,currentColor 20%,transparent); padding: .45em .65em; text-align: start; }
+        .demo-guide th { background: color-mix(in srgb,currentColor 6%,transparent); }
+        .demo-guide blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 3px solid color-mix(in srgb,currentColor 25%,transparent); }
+        .demo-guide li:has(> input[type=checkbox]) { list-style: none; }
+        .demo-guide input[type=checkbox] { margin-inline-start: -1.4em; width: 1em; height: 1em; }
+        .demo-guide hr { border: 0; border-block-start: 1px solid color-mix(in srgb,currentColor 25%,transparent); margin-block: 2em; }
+        .demo-guide .footnotes { font-size: .875em; }
         pre, code { font: .875rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         pre { overflow: auto; }
         a { color: inherit; }
-        nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+
     </style>
 </head>
 <body>
     <h1><img src="packdown.svg" alt=""> Packdown</h1>
-    <p>A lightweight Markdown toolkit in Swift.</p>
-    <nav aria-label="Demos">
-        <a href="demo.html">Markdown editor and renderer</a>
-        <a href="https://github.com/abhibeckert/packdown">Source code</a>
-    </nav>
-    <h2>JSON viewer</h2>
-    <p>Switch between Pretty and Raw. Tap an indentation guide to fold a collection, or tap its cut-paper edge to expand it. Scroll within a folded collection, or drag the cut edge up or down to resize the preview; very long arrays start with a larger preview. Copying preserves the original JSON.</p>
-    <pre><code class="language-json"><!-- JSON_SAMPLE --></code></pre>
+    <main class="demo-guide">
+        <!-- MARKDOWN_DEMO -->
+    </main>
     <script type="module" src="highlighter.js"></script>
 </body>
 </html>

@@ -7,7 +7,7 @@ import {renderMarkdown} from '../../packdown-js/packdown.mjs';
     const editor = document.createElement('packdown-editor');
     editor.id = 'editor';
     editor.setAttribute('label','Markdown');
-    editor.value = '## A little **Markdown**.\n\nOne *italic* line.  \nAnother ~~crossed-out~~ line with ***both***.\n\n- A list item\n  - A nested item\n- Another item.\n- [ ] Something to do\n- [x] Something done.\n\n> A little **perspective**.\n> > A nested quote.\n\n---\n\nA new section. [Example link](https://example.org), [a reference link][example] and https://example.net.\n\n![Packdown mark](packdown.svg)\n\n| Name | Quantity |\n| --- | ---: |\n| Apples | 3 |\n| Pears | 5 |\n\n| Without | a header |\n| A | B |\n\nInline `let x = 42` stays unhighlighted. Footnotes are supported by the renderer[^demo].\n\n```swift\n    let number = 42\n    let message = "A long line of code wraps while retaining its original indentation, with no horizontal scrolling."\n```\n\n[example]: https://example.org "Reference link"\n\n[^demo]: Footnotes are edited in Markdown mode for now.';
+    editor.value = PACKDOWN_DEMO_MARKDOWN;
     try {
         await init({module:wasm});
         editor.mountEditor = globalThis.packdownMount;

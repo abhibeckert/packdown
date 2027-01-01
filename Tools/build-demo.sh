@@ -13,8 +13,9 @@ Tools/build-js.sh
 # Build a self-contained HTML playground without module imports or WASM fetches.
 stage=$(mktemp -d "$root/.build/demo.XXXXXX")
 trap 'rm -rf "$stage"' EXIT HUP INT TERM
+sample=$(node --input-type=module -e 'import {demoMarkdown} from "./Tools/demo-content.mjs"; console.log(JSON.stringify(demoMarkdown()))')
 (cd "$assets" &&
-    npm exec --yes --package=esbuild@0.25.12 -- esbuild --bundle --format=iife --minify --loader:.wasm=binary --define:import.meta.url='""' < "$root/Tools/demo-entry.js" > "$stage/demo.js")
+    npm exec --yes --package=esbuild@0.25.12 -- esbuild --bundle --format=iife --minify --loader:.wasm=binary --define:import.meta.url='""' --define:PACKDOWN_DEMO_MARKDOWN="$sample" < "$root/Tools/demo-entry.js" > "$stage/demo.js")
 node --input-type=module - "$stage" "$assets" "$mode" <<'JS'
 import {readFileSync, statSync, writeFileSync} from 'node:fs';
 const [stage, assets, mode] = process.argv.slice(2);
