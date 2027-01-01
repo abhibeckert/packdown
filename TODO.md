@@ -46,6 +46,10 @@ support editing and round trips where appropriate.
 
 - [x] Audit PackdownJS size and simplify the renderer; retain the existing minifier and runtime independence.
 - [ ] Verify the portable build scripts on Linux.
+- [x] Host a public static editor and JSON viewer demo on the Packdown
+  repository’s GitHub Pages site. Use the synthetic booking JSON example
+  from Last Call’s Markdown task; include no private production data.
+  Keep generated assets separate from the library source.
 - [x] Create the Mac Xcode project and layered app icon.
 - [ ] Revisit the app icon when Icon Composer supports size-specific artwork: at 40 pt and below, enlarge the P and arrow and omit the rectangle; at 20 pt and below, show only the P. Keep the existing design at larger sizes.
 - [x] Create a simple document-based AppKit Mac app in `PackdownMac/`. Open ordinary Markdown documents and render them with PackdownCore in a WKWebView. Keep the Xcode project outside the portable SwiftPM build graph; native editing can come later. Provide a macOS build script.

@@ -7,7 +7,7 @@ Say no to what does not earn its place. Remove unnecessary complexity without sa
 ## Workflow
 
 - Agree on the next small, verifiable step; stay within its scope.
-- Preserve existing work. Commit, push, deploy or publish only when requested. The repository is local-only for now.
+- Preserve existing work. Commit, push, deploy or publish only when requested. The public demo is published separately from source on the gh-pages branch; use Tools/deploy-pages.sh.
 - Keep documentation accurate and concise. Test changes before handing them back; run the full applicable suite before committing.
 
 ## Architecture

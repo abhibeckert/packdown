@@ -25,6 +25,8 @@ The Swift components are independent products in one SwiftPM package.
 
 ## Status
 
+[Try the public browser demos](https://abhibeckert.github.io/packdown/). The JSON viewer and Markdown playground are static pages. Run `Tools/deploy-pages.sh --build-only` to build them locally, or `Tools/deploy-pages.sh` to publish generated files to the dedicated `gh-pages` branch.
+
 Early prototype: paragraphs, line breaks, headings, bold, italic, strikethrough, nested lists, task lists, blockquotes, horizontal rules, inline and reference links, images, code, tables and footnotes. Tables begin with a pipe; a separator after the first row marks a header, while a separator before the first row specifies alignment without a header. Reference definitions are single-line, top-level blocks. Footnotes use `[^id]` with top-level definitions and are edited in Markdown mode.
 
 Run `Tools/test-parity.sh` to test Swift and JavaScript against the same rendering fixtures. With the Swift WASM SDK, Node.js and
@@ -38,7 +40,10 @@ It preserves source text, supports a locally remembered Pretty/Raw view, and doe
 Run `node Tools/test-highlighter.mjs` for the independent Chromium tests.
 Pretty JSON also adapts collection layout using its size, original whitespace,
 and neighbouring array items. Raw and copying retain the exact original
-source. Other languages and interactive collection disclosure are planned.
+source. Click a pale indentation guide to animate a multiline collection
+into a one-and-a-half-line torn-paper preview. Click the cut edge or guide
+to expand it again. Raw always
+shows all source. Other languages are planned.
 
 Run `Tools/test-browser.mjs` with Chrome installed for browser tests. Run `node Benchmarks/javascript.mjs` after building PackdownJS to measure renderer performance.
 On macOS, `Tools/build-mac.sh` bundles the standard Swift WASM editor and builds the signed Packdown app. The generated editor resource is required for subsequent Xcode builds. Run `Tools/test-mac.sh` to test document editing and saving in WebKit. See [TODO.md](TODO.md) for upcoming work.

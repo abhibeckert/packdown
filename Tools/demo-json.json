@@ -1,0 +1,21 @@
+{
+  "id": 42,
+  "name": "Example booking",
+  "email": "patron@example.test",
+  "url": "https:\/\/example.test\/bookings\/42",
+  "unicode": "Caf\u00e9 \ud83d\ude00",
+  "escapes": "Tab\tCarriage return\rCRLF\r\nBackspace\bForm feed\f",
+  "notes": "First line\nSecond line\nA deliberately long third line that should wrap neatly at the available width, with a \"quoted phrase\" and a literal \\n that must not become a line break.",
+  "paid": true,
+  "refund": false,
+  "balance": -12.50,
+  "rate": 2.5e-3,
+  "cleared": null,
+  "seats": ["A4", "A5"],
+  "details": {"count":2,"total":63.00,"currency":"AUD"},
+  "items": [{"seat":"A4","price":31.50},{"seat":"A5","price":31.50,"description":"An item with additional details"}],
+  "anExtraordinarilyLongKeyThatShouldNotAlignWithOtherKeys": true,
+  "ticketReference": "ABCD1234",
+  "paymentMethod": "Online",
+  "performanceDate": "2027-01-01-19-30"
+}

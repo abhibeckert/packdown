@@ -10,7 +10,10 @@ function alignPrettyBlocks() {
     pendingAlignment = true;
     requestAnimationFrame(() => {
         pendingAlignment = false;
-        if (mode === 'pretty') for (const code of document.querySelectorAll('code.packdown-json')) alignKeys(code);
+        if (mode === 'pretty') for (const code of document.querySelectorAll('code.packdown-json')) {
+            alignKeys(code);
+            refreshFoldGuides(code);
+        }
     });
 }
 window.addEventListener('resize', alignPrettyBlocks);
@@ -89,6 +92,81 @@ let mode = 'pretty';
 try {
     if (localStorage.getItem(preferenceKey) === 'raw') mode = 'raw';
 } catch { /* Storage is optional. */ }
+let foldID = 0;
+const foldAnimations = new WeakMap();
+function refreshFoldGuides(code) {
+    const guides = code.querySelectorAll('.packdown-json-guide');
+    for (const guide of guides) {
+        const fold = guide.parentElement;
+        const body = guide.nextElementSibling;
+        const edge = body.nextElementSibling;
+        const hidden = !!fold.parentElement.closest('.packdown-json-fold[data-collapsed]');
+        const collapsed = fold.hasAttribute('data-collapsed');
+        guide.tabIndex = mode === 'pretty' && !hidden ? 0 : -1;
+        if (hidden && mode === 'pretty') guide.setAttribute('aria-hidden', 'true');
+        else guide.removeAttribute('aria-hidden');
+        if (mode === 'pretty') {
+            const style = getComputedStyle(body);
+            const previewHeight = 1.5 * parseFloat(style.lineHeight) + .1875 * parseFloat(style.fontSize) + 4;
+            guide.disabled = !collapsed && body.scrollHeight <= previewHeight + 1;
+        }
+        guide.setAttribute('aria-expanded', String(!collapsed));
+        guide.setAttribute('aria-label', (collapsed ? 'Expand ' : 'Collapse ') + fold.dataset.summary);
+        guide.title = guide.getAttribute('aria-label');
+        edge.tabIndex = mode === 'pretty' && collapsed && !hidden ? 0 : -1;
+        edge.setAttribute('aria-hidden', String(mode !== 'pretty' || !collapsed || hidden));
+        edge.setAttribute('aria-label', 'Expand ' + fold.dataset.summary);
+        edge.title = edge.getAttribute('aria-label');
+    }
+}
+function setFold(fold, collapsed, animate = true) {
+    const body = fold.children[1];
+    const before = body.getBoundingClientRect().height;
+    foldAnimations.get(fold)?.cancel();
+    foldAnimations.delete(fold);
+    fold.removeAttribute('data-animating');
+    fold.toggleAttribute('data-collapsed', collapsed);
+    const after = body.getBoundingClientRect().height;
+    const code = fold.closest('code');
+    if (animate && mode === 'pretty' && !matchMedia('(prefers-reduced-motion: reduce)').matches && Math.abs(before-after) > 1) {
+        fold.dataset.animating = '';
+        const animation = body.animate([{maxBlockSize: before + 'px'}, {maxBlockSize: after + 'px'}],
+            {duration: 180, easing: 'ease-in-out'});
+        foldAnimations.set(fold, animation);
+        animation.onfinish = () => {
+            if (foldAnimations.get(fold) !== animation) return;
+            foldAnimations.delete(fold);
+            fold.removeAttribute('data-animating');
+            refreshFoldGuides(code);
+        };
+    }
+    refreshFoldGuides(code);
+}
+function addFold(collection, depth) {
+    const fold = span('packdown-json-fold');
+    const body = span('packdown-json-fold-body');
+    body.id = 'packdown-json-fold-' + ++foldID;
+    const object = collection.kind === '{';
+    const noun = object ? (collection.count === 1 ? 'property' : 'properties') : (collection.count === 1 ? 'item' : 'items');
+    fold.dataset.summary = (object ? 'object' : 'array') + ' (' + collection.count + ' ' + noun + ')';
+    fold.style.setProperty('--packdown-json-indent', 2 * depth);
+    const guide = document.createElement('button');
+    guide.type = 'button';
+    guide.className = 'packdown-json-guide';
+    guide.setAttribute('aria-controls', body.id);
+    guide.addEventListener('click', () => setFold(fold, !fold.hasAttribute('data-collapsed')));
+    const edge = document.createElement('button');
+    edge.type = 'button';
+    edge.className = 'packdown-json-tear';
+    edge.setAttribute('aria-controls', body.id);
+    edge.addEventListener('click', () => {
+        const focused = document.activeElement === edge;
+        setFold(fold, false);
+        if (focused) guide.focus();
+    });
+    fold.append(guide, body, edge);
+    return fold;
+}
 function applyMode(pre) {
     const previous = pre.dataset.packdownJsonMode;
     pre.dataset.packdownJsonMode = mode;
@@ -109,8 +187,14 @@ function applyMode(pre) {
     }
     const code = pre.querySelector('code.packdown-json');
     if (code) {
+        for (const fold of code.querySelectorAll('.packdown-json-fold[data-animating]')) {
+            foldAnimations.get(fold)?.cancel();
+            foldAnimations.delete(fold);
+            fold.removeAttribute('data-animating');
+        }
         if (mode === 'pretty') alignKeys(code);
         else resetKeyAlignment(code);
+        refreshFoldGuides(code);
         if (previous) code.dispatchEvent(new Event('packdown-code-enhanced', {bubbles: true}));
     }
 }
@@ -244,7 +328,9 @@ function planLayout(tokens, formattedDocument) {
         prefix = advanceColumns(token.prettyGap, prefix);
         token.prefix = prefix;
         prefix = advanceColumns(token.text, prefix);
-        if (token.collection?.expanded) depth++;
+        token.foldEnd = closing && token.parent.expanded;
+        if (token.foldEnd || previous?.collection?.expanded) token.prettyGap = token.prettyGap.slice(1);
+        if (token.collection?.expanded) token.foldDepth = ++depth;
         previous = token;
     }
 }
@@ -272,7 +358,7 @@ function render(code, wasm) {
         new Uint8Array(wasm.memory.buffer, pointer, bytes.length).set(bytes);
         const text = (start, end) => decoder.decode(bytes.subarray(start, end));
         const output = document.createDocumentFragment();
-        const tokens = [], groups = [];
+        const tokens = [], groups = [], targets = [output];
         let offset = 0, pendingProperty;
         while (offset < bytes.length) {
             const packed = wasm.packdown_next_token(pointer, bytes.length, offset);
@@ -289,14 +375,21 @@ function render(code, wasm) {
         planLayout(tokens, tokens.some((token, i) => i > 0 && /[\r\n]/.test(token.rawGap)));
         for (let i = 0; i < tokens.length; i++) {
             const token = tokens[i], {start, end, kind: tokenKind} = token;
-            if (token.rawGap || token.prettyGap) output.append(visualGap(token.rawGap, token.prettyGap));
+            if (token.foldEnd) targets.pop();
+            const target = targets.at(-1);
+            if (token.rawGap || token.prettyGap) target.append(visualGap(token.rawGap, token.prettyGap));
             if (tokenKind === 0) {
-                output.append(span('packdown-json-number', token.text));
+                target.append(span('packdown-json-number', token.text));
             } else if (tokenKind === 3) {
-                output.append(span('packdown-json-keyword', token.text));
+                target.append(span('packdown-json-keyword', token.text));
             } else if (tokenKind === 2) {
-                output.append(span('packdown-json-punctuation', token.text));
-                if (token.collection?.expanded && token.collection.kind === '{') groups.push(token.collection.group);
+                target.append(span('packdown-json-punctuation', token.text));
+                if (token.collection?.expanded) {
+                    const fold = addFold(token.collection, token.foldDepth);
+                    target.append(fold);
+                    targets.push(fold.children[1]);
+                    if (token.collection.kind === '{') groups.push(token.collection.group);
+                }
             } else {
                 const key = tokens[i + 1]?.punctuation === ':';
                 const string = span('packdown-json-string' + (key ? ' packdown-json-key' : ' packdown-json-value'));
@@ -360,14 +453,14 @@ function render(code, wasm) {
                     }
                     string.append(content);
                 }
-                output.append(string);
+                target.append(string);
                 if (key) {
                     const colonToken = tokens[++i], valueToken = tokens[i + 1];
                     const colon = span('packdown-json-colon packdown-json-punctuation');
                     if (colonToken.rawGap) colon.append(visualGap(colonToken.rawGap, ''));
                     colon.append(colonToken.text);
                     const separator = visualGap(valueToken.rawGap, valueToken.prettyGap, 'packdown-json-align-gap');
-                    output.append(colon, separator);
+                    target.append(colon, separator);
                     pendingProperty = {key: string, colon, gap: separator, valueToken, spaced: true};
                     if (token.parent.expanded) token.parent.group.push(pendingProperty);
                     // The separator was emitted as part of the property.
@@ -381,6 +474,13 @@ function render(code, wasm) {
         propertyGroups.set(code, groups);
         code.classList.add('packdown-json');
         addModeControl(code);
+        code.addEventListener('packdown-code-reveal', event => {
+            let fold = event.target.closest?.('.packdown-json-fold[data-collapsed]');
+            while (fold && code.contains(fold)) {
+                setFold(fold, false, false);
+                fold = fold.parentElement.closest('.packdown-json-fold[data-collapsed]');
+            }
+        });
         code.dispatchEvent(new Event('packdown-code-enhanced', {bubbles: true}));
     } finally {
         wasm.packdown_free(pointer);

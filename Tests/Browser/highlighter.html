@@ -328,6 +328,74 @@ check(copy(range)===mixedSource, 'Raw copies original mixed source exactly');
 pretty.click();
 check(keyPosition(compact,'total').top>keyPosition(compact,'count').top,
     'switching back restores planned expanded layout');
+// Disclosure controls are indentation guides, not extra source
+// characters. Expanded/nested state and exact copies survive mode changes.
+const foldedSource = '{"header":1,"nested":{"one":1,"two":2,"three":3,"four":4},"tail":2}';
+const foldedCode = await layoutBlock(foldedSource);
+const rootFold = foldedCode.querySelector('.packdown-json-fold');
+const nestedFold = rootFold.querySelector('.packdown-json-fold');
+const rootGuide = rootFold.firstElementChild, nestedGuide = nestedFold.firstElementChild;
+const nestedBody = nestedGuide.nextElementSibling;
+check(rootGuide.getAttribute('aria-expanded')==='true' && !nestedGuide.disabled &&
+    nestedGuide.getAttribute('aria-controls')===nestedBody.id, 'expanded indentation guides are accessible controls');
+check(parseFloat(getComputedStyle(nestedGuide,'::before').opacity)===.18 &&
+    nestedGuide.getBoundingClientRect().left>rootGuide.getBoundingClientRect().left,
+    'pale guides follow nesting indentation');
+const fullHeight = nestedBody.getBoundingClientRect().height;
+nestedGuide.click();
+check(nestedFold.hasAttribute('data-animating') && nestedBody.getAnimations().length>0,
+    'folding animates the content height');
+await new Promise(resolve=>setTimeout(resolve,250));
+const collapsedHeight = nestedBody.getBoundingClientRect().height;
+check(Math.abs(collapsedHeight - 1.5*parseFloat(getComputedStyle(nestedBody).lineHeight) - 7)<1 &&
+    collapsedHeight<fullHeight && getComputedStyle(nestedBody).maskImage.includes('url('),
+    'collapsed collection shows a serrated one-and-a-half-line preview');
+const secondKey = keyPosition(foldedCode,'two');
+check(nestedBody.getBoundingClientRect().bottom - secondKey.top >= parseFloat(getComputedStyle(nestedBody).fontSize)*.5,
+    'fold preview includes visibly half the second property line after row spacing');
+foldedCode.parentElement.style.fontSize='24px';
+check(getComputedStyle(foldedCode.querySelector('.packdown-json-key')).marginBottom==='4.5px',
+    'property spacing scales with code font size');
+foldedCode.parentElement.style.removeProperty('font-size');
+check(nestedGuide.getAttribute('aria-expanded')==='false' && nestedGuide.getAttribute('aria-label').startsWith('Expand'),
+    'collapsed guide describes the expand action');
+range.selectNodeContents(foldedCode);
+check(copy(range)===foldedSource && foldedCode.textContent===foldedSource,
+    'copy includes hidden nested contents and no guide labels');
+rootGuide.click();
+await new Promise(resolve=>setTimeout(resolve,250));
+check(rootFold.hasAttribute('data-collapsed') && nestedGuide.tabIndex===-1,
+    'collapsed parent hides nested controls from keyboard navigation');
+rootGuide.click();
+await new Promise(resolve=>setTimeout(resolve,250));
+check(!rootFold.hasAttribute('data-collapsed') && nestedFold.hasAttribute('data-collapsed'),
+    'reopening a parent retains its nested fold state');
+raw.click();
+check(getComputedStyle(nestedGuide).display==='none' &&
+    getComputedStyle(nestedBody).display==='inline' && getComputedStyle(nestedBody).maskImage==='none' &&
+    foldedCode.textContent===foldedSource, 'Raw displays all source and hides indentation guides');
+pretty.click();
+check(nestedFold.hasAttribute('data-collapsed') && nestedGuide.getAttribute('aria-expanded')==='false',
+    'returning to Pretty restores the fold state');
+const hiddenKey = [...nestedBody.querySelectorAll('.packdown-json-key')].find(key=>key.textContent==='"four"');
+hiddenKey.dispatchEvent(new Event('packdown-code-reveal',{bubbles:true}));
+check(!nestedFold.hasAttribute('data-collapsed') && nestedGuide.getAttribute('aria-expanded')==='true' &&
+    Math.abs(nestedBody.getBoundingClientRect().height-fullHeight)<1,
+    'a search result reveals its folded ancestors without animation');
+const tear = nestedBody.nextElementSibling;
+check(getComputedStyle(tear).display==='none', 'expanded collections hide the cut-paper button');
+nestedGuide.click();
+await new Promise(resolve=>setTimeout(resolve,250));
+check(getComputedStyle(tear).display==='block' && getComputedStyle(tear).filter.includes('drop-shadow') &&
+    getComputedStyle(tear,'::before').maskImage.includes('url(') &&
+    tear.getAttribute('aria-label').startsWith('Expand') && tear.tabIndex===0,
+    'collapsed cut-paper edge is a shadowed accessible expansion target');
+tear.focus();
+tear.click();
+await new Promise(resolve=>setTimeout(resolve,250));
+check(!nestedFold.hasAttribute('data-collapsed') && document.activeElement===nestedGuide &&
+    getComputedStyle(tear).display==='none', 'clicking the torn edge animates expansion and retains keyboard focus');
+
 const timings = [];
 for (let i=0; i<20; i++) {
     const pre = document.createElement('pre'), block = document.createElement('code');
