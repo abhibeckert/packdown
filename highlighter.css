@@ -1,0 +1,245 @@
+/* Presentation is owned by the optional highlighter, not the Markdown renderer. */
+pre > code.packdown-json {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+    --packdown-json-property-spacing: .1875em;
+}
+.packdown-json .packdown-json-key {
+    color: var(--markdown-code-string-color, light-dark(#19652a, #a3d895));
+}
+.packdown-json .packdown-json-number {
+    color: var(--markdown-code-number-color, light-dark(#183b80, #b9d3ff));
+}
+.packdown-json .packdown-json-keyword {
+    color: var(--markdown-code-keyword-color, light-dark(#63182f, #f1c0cc));
+}
+.packdown-json .packdown-json-punctuation {
+    color: var(--markdown-code-punctuation-color, color-mix(in srgb, currentColor 35%, #85858a));
+}
+.packdown-json .packdown-json-other-escape {
+    color: var(--markdown-code-escape-color, light-dark(#703c9a, #d0a9f3));
+}
+.packdown-json .packdown-json-value {
+    display: inline-flex;
+    align-items: baseline;
+    vertical-align: baseline;
+    max-inline-size: max(min(12ch, 100%), calc(100% - var(--packdown-json-prefix-px, calc(var(--packdown-json-prefix, 0) * 1ch)) - 1ch));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.packdown-json-value-content {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+}
+.packdown-json .packdown-json-escape,
+.packdown-json .packdown-json-quote {
+    opacity: .4;
+}
+/* Raw only colours source; typography changes belong to Pretty. The
+   generated whitespace stays outside the scaled label so it retains
+   the original code's line height and tab size. */
+pre[data-packdown-json-mode="pretty"] .packdown-json :is(.packdown-json-escape, .packdown-json-quote) {
+    display: inline-block;
+    vertical-align: baseline;
+    zoom: .7;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json .packdown-json-quote {
+    vertical-align: top;
+}
+/* One monospace glyph at the quote's 70% zoom. Let it hang into the
+   separator's existing space so first and continuation text align. */
+pre[data-packdown-json-mode="pretty"] .packdown-json-keyed-value > .packdown-json-value-content > .packdown-json-quote:first-child {
+    margin-inline-start: -1ch;
+}
+/* Generated whitespace participates in layout, not the DOM's source text. */
+.packdown-json .packdown-json-newline::after {
+    content: "\a";
+    white-space: pre;
+}
+.packdown-json .packdown-json-tab::after {
+    content: "\9";
+    white-space: pre;
+    tab-size: 4;
+}
+
+/* Float the control within the code surface, so it shares the first
+   line where possible and the code flows around its footprint. */
+.packdown-json-toolbar {
+    float: right;
+    margin-top: -4px;
+    margin-right: -4px;
+    margin-inline-start: .5ch;
+    margin-block-end: .25rem;
+    user-select: none;
+    white-space: normal;
+}
+.packdown-json-switch {
+    display: inline-flex;
+    /* Leave the real inset edge visible rather than guessing its colour. */
+    border-radius: 0 2px 0 3px;
+    box-shadow: 0 1.5px 3px rgb(0 0 0 / .3);
+    font: 500 .75rem/1.25 system-ui, sans-serif;
+    color: inherit;
+}
+.packdown-json-switch button {
+    all: unset;
+    box-sizing: border-box;
+    padding: .2em .65em;
+    cursor: pointer;
+    color: inherit;
+    background: var(--packdown-code-toolbar-background, Canvas);
+    text-align: center;
+}
+.packdown-json-switch button:first-child {
+    border-bottom-left-radius: 3px;
+}
+.packdown-json-switch button:last-child {
+    border-top-right-radius: 2px;
+}
+.packdown-json-switch button[aria-pressed="true"] {
+    background-color: #808080;
+    color: #fff;
+}
+.packdown-json-switch button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+pre[data-packdown-json-mode="raw"] > code.packdown-json {
+    white-space: pre;
+    overflow-wrap: normal;
+}
+pre[data-packdown-json-mode="raw"] .packdown-json-value {
+    display: inline;
+    white-space: inherit;
+    overflow-wrap: inherit;
+    max-inline-size: none;
+}
+pre[data-packdown-json-mode="raw"] :is(.packdown-json-newline, .packdown-json-tab)::after {
+    content: none;
+}
+
+/* Inset code surface: shadows only, with no border or layout change. */
+pre:has(> code) {
+    box-shadow: inset 0 1.5px 3px rgb(0 0 0 / .3);
+    border-radius: 3px;
+    overflow: auto;
+    padding: 5px;
+    background-color: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .15));
+}
+
+/* Preserve the exact separator whitespace in the DOM while its visible
+   footprint aligns comparable property rows. Only Pretty applies widths. */
+pre[data-packdown-json-mode="pretty"] .packdown-json-align-gap[data-aligned] {
+    display: inline-block;
+    width: var(--packdown-json-gap-width);
+    height: 0;
+    overflow: hidden;
+    vertical-align: baseline;
+}
+
+/* Space apart property rows without adding leading to their wrapped text.
+   The multiline value also carries the margin down to its final line. */
+.packdown-json .packdown-json-key {
+    display: inline-block;
+    vertical-align: baseline;
+    margin-block-end: var(--packdown-json-property-spacing);
+}
+.packdown-json .packdown-json-property-value {
+    margin-block-end: var(--packdown-json-property-spacing);
+}
+
+/* Pretty whitespace is generated, while original text remains available
+   for exact selection and clipboard ranges. Raw renders only source. */
+pre[data-packdown-json-mode="pretty"] .packdown-json-source-gap {
+    display: none;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-visual-gap::before {
+    content: attr(data-pretty);
+    white-space: pre;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-align-gap[data-aligned]::before {
+    content: none;
+}
+
+/* Fold bodies contain the original tokens, with no placeholder text or
+   added source whitespace. Their block boundaries supply the visual line
+   breaks in Pretty; Raw displays the very same source inline. */
+.packdown-json-guide,
+.packdown-json-tear {
+    display: none;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold {
+    display: block;
+    position: relative;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold-body {
+    display: block;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-guide {
+    all: unset;
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc((var(--packdown-json-indent) - 1.5) * 1ch);
+    inline-size: 1.5ch;
+    z-index: 1;
+    cursor: pointer;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-guide::before {
+    content: "";
+    display: block;
+    margin-inline: auto;
+    inline-size: 1px;
+    block-size: 100%;
+    background: currentColor;
+    opacity: .18;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-guide:disabled {
+    cursor: default;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-guide:focus-visible {
+    outline: 1px solid currentColor;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-guide::before {
+    opacity: .55;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-fold-body {
+    max-block-size: calc(1.5lh + var(--packdown-json-property-spacing) + 4px);
+    overflow: hidden;
+    /* The last four pixels are real, serrated clipping, not a fade. */
+    mask-image: linear-gradient(#000, #000), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 4'%3E%3Cpath d='M0 0H8L4 4Z'/%3E%3C/svg%3E");
+    mask-size: 100% calc(100% - 4px), 8px 4px;
+    mask-position: left top, calc((var(--packdown-json-indent) - 1.5) * 1ch) bottom;
+    mask-repeat: no-repeat, repeat-x;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-animating] > .packdown-json-fold-body {
+    overflow: hidden;
+}
+
+/* The cut itself is an accessible, text-free expand button. The shadow
+   follows the serrated line, with the same soft offset as the code well. */
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-tear {
+    all: unset;
+    display: block;
+    position: absolute;
+    inset-inline-start: calc((var(--packdown-json-indent) - 1.5) * 1ch);
+    inset-inline-end: 0;
+    inset-block-end: -1px;
+    block-size: 12px;
+    z-index: 2;
+    cursor: pointer;
+    filter: drop-shadow(0 1.5px 3px rgb(0 0 0 / .3));
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-fold[data-collapsed] > .packdown-json-tear::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    block-size: 5px;
+    background: currentColor;
+    opacity: .38;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 .5L4 4.5L8 .5' fill='none' stroke='black' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E") bottom left / 8px 5px repeat-x;
+}
+pre[data-packdown-json-mode="pretty"] .packdown-json-tear:focus-visible {
+    outline: 1px solid currentColor;
+}

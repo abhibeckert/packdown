@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="39" height="24" viewBox="0 0 39 24">
+  <!-- Adapted from Dustin Curtis's public-domain Markdown Mark:
+       https://github.com/dcurtis/markdown-mark/blob/master/svg/markdown-mark.svg -->
+  <style>
+    @media (prefers-color-scheme: dark) { g { fill: #fff; } }
+  </style>
+  <g>
+    <path fill-rule="evenodd" d="M3 0H36A3 3 0 0 1 39 3V21A3 3 0 0 1 36 24H3A3 3 0 0 1 0 21V3A3 3 0 0 1 3 0ZM3 2A1 1 0 0 0 2 3V21A1 1 0 0 0 3 22H36A1 1 0 0 0 37 21V3A1 1 0 0 0 36 2Z"/>
+    <!-- Gill Sans Bold P, optically grid-fitted at the nominal 2x size. -->
+    <path transform="translate(0.5 0)" fill-rule="evenodd" d="M18.5 9.527 Q18.5 10.218 18.263 10.877 Q18.026 11.563 17.498 12.161 Q16.969 12.757 16.069 13.128 Q15.17 13.5 13.953 13.5 L11.5 13.5 L11.5 18.5 L7.5 18.5 L7.5 5.5 L13.953 5.5 Q15.17 5.5 16.069 5.875 Q16.969 6.251 17.498 6.852 Q18.026 7.454 18.263 8.152 Q18.5 8.826 18.5 9.527 Z M14.686 9.545 Q14.686 8.655 14.162 8.328 Q13.639 8 12.288 8 L11.5 8 L11.5 11 L12.305 11 Q13.237 11 13.737 10.883 Q14.239 10.766 14.464 10.451 Q14.686 10.138 14.686 9.545 Z"/>
+    <path d="M29 18.5 23.5 12H27V5.5H31V12H34.5Z"/>
+  </g>
+</svg>

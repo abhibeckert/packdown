@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>Packdown — Browser demos</title>
+    <style>
+        :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+        body { max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+        h1 { display: flex; align-items: center; gap: .5em; margin-bottom: .5em; }
+        h1 img { inline-size: 1.5em; }
+        h2 { margin-bottom: .25em; }
+        pre, code { font: .875rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+        pre { overflow: auto; }
+        a { color: inherit; }
+        nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+    </style>
+</head>
+<body>
+    <h1><img src="packdown.svg" alt=""> Packdown</h1>
+    <p>A lightweight Markdown toolkit in Swift.</p>
+    <nav aria-label="Demos">
+        <a href="demo.html">Markdown editor and renderer</a>
+        <a href="https://github.com/abhibeckert/packdown">Source code</a>
+    </nav>
+    <h2>JSON viewer</h2>
+    <p>Switch between Pretty and Raw. Tap an indentation guide to fold a collection, or tap its cut-paper edge to expand it. Copying preserves the original JSON.</p>
+    <pre><code class="language-json">{
+  "id": 42,
+  "name": "Example booking",
+  "email": "patron@example.test",
+  "url": "https:\/\/example.test\/bookings\/42",
+  "unicode": "Caf\u00e9 \ud83d\ude00",
+  "escapes": "Tab\tCarriage return\rCRLF\r\nBackspace\bForm feed\f",
+  "notes": "First line\nSecond line\nA deliberately long third line that should wrap neatly at the available width, with a \"quoted phrase\" and a literal \\n that must not become a line break.",
+  "paid": true,
+  "refund": false,
+  "balance": -12.50,
+  "rate": 2.5e-3,
+  "cleared": null,
+  "seats": ["A4", "A5"],
+  "details": {"count":2,"total":63.00,"currency":"AUD"},
+  "items": [{"seat":"A4","price":31.50},{"seat":"A5","price":31.50,"description":"An item with additional details"}],
+  "anExtraordinarilyLongKeyThatShouldNotAlignWithOtherKeys": true,
+  "ticketReference": "ABCD1234",
+  "paymentMethod": "Online",
+  "performanceDate": "2027-01-01-19-30"
+}
+</code></pre>
+    <script type="module" src="highlighter.js"></script>
+</body>
+</html>
