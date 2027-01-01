@@ -10,45 +10,135 @@
         body { max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
         h1 { display: flex; align-items: center; gap: .5em; margin-bottom: .5em; }
         h1 img { inline-size: 1.5em; }
-        h2 { margin-bottom: .25em; }
+        h2 { margin-top: 1.8em; margin-bottom: .25em; }
+        h3 { margin-bottom: .25em; }
+        .demo-guide img { max-inline-size: 100%; height: auto; }
+        .demo-guide img[src="packdown.svg"] { width: 72px; }
+        .demo-guide img[src$="packdown-mac.png"] { width: min(100%, 700px); }
+        .demo-guide table { border-collapse: collapse; width: 100%; margin-block: 1rem; }
+        .demo-guide :is(th,td) { border: 1px solid color-mix(in srgb,currentColor 20%,transparent); padding: .45em .65em; text-align: start; }
+        .demo-guide th { background: color-mix(in srgb,currentColor 6%,transparent); }
+        .demo-guide blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 3px solid color-mix(in srgb,currentColor 25%,transparent); }
+        .demo-guide li:has(> input[type=checkbox]) { list-style: none; }
+        .demo-guide input[type=checkbox] { margin-inline-start: -1.4em; width: 1em; height: 1em; }
+        .demo-guide hr { border: 0; border-block-start: 1px solid color-mix(in srgb,currentColor 25%,transparent); margin-block: 2em; }
+        .demo-guide .footnotes { font-size: .875em; }
         pre, code { font: .875rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         pre { overflow: auto; }
         a { color: inherit; }
-        nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+
     </style>
 </head>
 <body>
     <h1><img src="packdown.svg" alt=""> Packdown</h1>
-    <p>A lightweight Markdown toolkit in Swift.</p>
-    <nav aria-label="Demos">
-        <a href="demo.html">Markdown editor and renderer</a>
-        <a href="https://github.com/abhibeckert/packdown">Source code</a>
-    </nav>
-    <h2>JSON viewer</h2>
-    <p>Switch between Pretty and Raw. Tap an indentation guide to fold a collection, or tap its cut-paper edge to expand it. Scroll within a folded collection, or drag the cut edge up or down to resize the preview; very long arrays start with a larger preview. Copying preserves the original JSON.</p>
-    <pre><code class="language-json">{
-  "id": 42,
-  "name": "Example booking",
-  "email": "patron@example.test",
-  "url": "https:\/\/example.test\/bookings\/42",
-  "unicode": "Caf\u00e9 \ud83d\ude00",
-  "escapes": "Tab\tCarriage return\rCRLF\r\nBackspace\bForm feed\f",
-  "notes": "First line\nSecond line\nA deliberately long third line that should wrap neatly at the available width, with a \"quoted phrase\" and a literal \\n that must not become a line break.",
-  "paid": true,
-  "refund": false,
-  "balance": -12.50,
-  "rate": 2.5e-3,
-  "cleared": null,
-  "seats": ["A4", "A5"],
-  "availableSeats": ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9", "B10", "B11", "B12", "B13", "B14", "B15", "B16", "B17", "B18", "B19", "B20", "B21", "B22", "B23", "B24", "B25", "B26", "B27", "B28", "B29", "B30", "B31", "B32", "B33", "B34", "B35", "B36", "B37", "B38", "B39", "B40"],
-  "details": {"count":2,"total":63.00,"currency":"AUD"},
-  "items": [{"seat":"A4","price":31.50},{"seat":"A5","price":31.50,"description":"An item with additional details"}],
-  "anExtraordinarilyLongKeyThatShouldNotAlignWithOtherKeys": true,
-  "ticketReference": "ABCD1234",
-  "paymentMethod": "Online",
-  "performanceDate": "2027-01-01-19-30"
-}
-</code></pre>
-    <script type="module" src="highlighter.js?v=3df45294ac63"></script>
+    <main class="demo-guide">
+        <p><strong>Markdown stays Markdown.</strong> Packdown is a lightweight toolkit for servers, browsers and native apps. One portable Swift engine, with a source-first editor and a tiny JavaScript renderer.</p>
+<p><a href="demo.html">Edit this guide</a> · <a href="guide.md">View Markdown source</a> · <a href="https://github.com/abhibeckert/packdown">Explore the project</a></p>
+<h2>JSON that is a pleasure to read</h2>
+<p>Packdown&#39;s optional JSON viewer takes a dense record and makes it readable without changing a single byte of its source. Switch between <strong>Pretty</strong> and <strong>Raw</strong>, tap an indentation guide to fold a collection, swipe within a folded area, or drag its cut-paper edge to reveal more or less. Long arrays start partly folded. Try copying the example in either mode.</p>
+<pre><code class="language-json"><span class="packdown-code-line">{
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;id&quot;</span>: <span class="packdown-code-number">42</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;name&quot;</span>: <span class="packdown-code-string">&quot;Example booking&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;email&quot;</span>: <span class="packdown-code-string">&quot;patron@example.test&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;url&quot;</span>: <span class="packdown-code-string">&quot;https:\/\/example.test\/bookings\/42&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;unicode&quot;</span>: <span class="packdown-code-string">&quot;Caf\u00e9 \ud83d\ude00&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;escapes&quot;</span>: <span class="packdown-code-string">&quot;Tab\tCarriage return\rCRLF\r\nBackspace\bForm feed\f&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;notes&quot;</span>: <span class="packdown-code-string">&quot;First line\nSecond line\nA deliberately long third line that should wrap neatly at the available width, with a \&quot;quoted phrase\&quot; and a literal \\n that must not become a line break.&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;paid&quot;</span>: true,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;refund&quot;</span>: false,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;balance&quot;</span>: -<span class="packdown-code-number">12.50</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;rate&quot;</span>: <span class="packdown-code-number">2.5e-3</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;cleared&quot;</span>: null,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;seats&quot;</span>: [<span class="packdown-code-string">&quot;A4&quot;</span>, <span class="packdown-code-string">&quot;A5&quot;</span>],
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;availableSeats&quot;</span>: [<span class="packdown-code-string">&quot;B1&quot;</span>, <span class="packdown-code-string">&quot;B2&quot;</span>, <span class="packdown-code-string">&quot;B3&quot;</span>, <span class="packdown-code-string">&quot;B4&quot;</span>, <span class="packdown-code-string">&quot;B5&quot;</span>, <span class="packdown-code-string">&quot;B6&quot;</span>, <span class="packdown-code-string">&quot;B7&quot;</span>, <span class="packdown-code-string">&quot;B8&quot;</span>, <span class="packdown-code-string">&quot;B9&quot;</span>, <span class="packdown-code-string">&quot;B10&quot;</span>, <span class="packdown-code-string">&quot;B11&quot;</span>, <span class="packdown-code-string">&quot;B12&quot;</span>, <span class="packdown-code-string">&quot;B13&quot;</span>, <span class="packdown-code-string">&quot;B14&quot;</span>, <span class="packdown-code-string">&quot;B15&quot;</span>, <span class="packdown-code-string">&quot;B16&quot;</span>, <span class="packdown-code-string">&quot;B17&quot;</span>, <span class="packdown-code-string">&quot;B18&quot;</span>, <span class="packdown-code-string">&quot;B19&quot;</span>, <span class="packdown-code-string">&quot;B20&quot;</span>, <span class="packdown-code-string">&quot;B21&quot;</span>, <span class="packdown-code-string">&quot;B22&quot;</span>, <span class="packdown-code-string">&quot;B23&quot;</span>, <span class="packdown-code-string">&quot;B24&quot;</span>, <span class="packdown-code-string">&quot;B25&quot;</span>, <span class="packdown-code-string">&quot;B26&quot;</span>, <span class="packdown-code-string">&quot;B27&quot;</span>, <span class="packdown-code-string">&quot;B28&quot;</span>, <span class="packdown-code-string">&quot;B29&quot;</span>, <span class="packdown-code-string">&quot;B30&quot;</span>, <span class="packdown-code-string">&quot;B31&quot;</span>, <span class="packdown-code-string">&quot;B32&quot;</span>, <span class="packdown-code-string">&quot;B33&quot;</span>, <span class="packdown-code-string">&quot;B34&quot;</span>, <span class="packdown-code-string">&quot;B35&quot;</span>, <span class="packdown-code-string">&quot;B36&quot;</span>, <span class="packdown-code-string">&quot;B37&quot;</span>, <span class="packdown-code-string">&quot;B38&quot;</span>, <span class="packdown-code-string">&quot;B39&quot;</span>, <span class="packdown-code-string">&quot;B40&quot;</span>],
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;details&quot;</span>: {<span class="packdown-code-string">&quot;count&quot;</span>:<span class="packdown-code-number">2</span>,<span class="packdown-code-string">&quot;total&quot;</span>:<span class="packdown-code-number">63.00</span>,<span class="packdown-code-string">&quot;currency&quot;</span>:<span class="packdown-code-string">&quot;AUD&quot;</span>},
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;items&quot;</span>: [{<span class="packdown-code-string">&quot;seat&quot;</span>:<span class="packdown-code-string">&quot;A4&quot;</span>,<span class="packdown-code-string">&quot;price&quot;</span>:<span class="packdown-code-number">31.50</span>},{<span class="packdown-code-string">&quot;seat&quot;</span>:<span class="packdown-code-string">&quot;A5&quot;</span>,<span class="packdown-code-string">&quot;price&quot;</span>:<span class="packdown-code-number">31.50</span>,<span class="packdown-code-string">&quot;description&quot;</span>:<span class="packdown-code-string">&quot;An item with additional details&quot;</span>}],
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;anExtraordinarilyLongKeyThatShouldNotAlignWithOtherKeys&quot;</span>: true,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;ticketReference&quot;</span>: <span class="packdown-code-string">&quot;ABCD1234&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;paymentMethod&quot;</span>: <span class="packdown-code-string">&quot;Online&quot;</span>,
+</span><span class="packdown-code-line" style="--packdown-indent:2">  <span class="packdown-code-string">&quot;performanceDate&quot;</span>: <span class="packdown-code-string">&quot;2027-01-01-19-30&quot;</span>
+</span><span class="packdown-code-line">}
+</span></code></pre>
+<p>The viewer is independent of the editor and renderer.<sup id="packdown-fnref-1"><a href="#packdown-fn-1" role="doc-noteref">1</a></sup> A small WASM lexer identifies tokens; the browser handles the visual presentation.</p>
+<h2>A toolkit, not a monolith</h2>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">Component</th>
+<th style="text-align:left">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>PackdownCore</strong></td>
+<td style="text-align:left">Streaming parser, document model and safe HTML rendering</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PackdownWeb</strong></td>
+<td style="text-align:left">Embeddable Markdown editor</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Packdown Highlighter</strong></td>
+<td style="text-align:left">Optional JSON viewer</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PackdownMac</strong></td>
+<td style="text-align:left">Native Markdown document editing</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PackdownJS</strong></td>
+<td style="text-align:left">Lightweight, dependency-free JavaScript renderer</td>
+</tr>
+</tbody>
+</table>
+<h3>Three things that matter</h3>
+<ol>
+<li><strong>Preserve the original source.</strong> Markdown stays Markdown.
+<ul>
+<li>Switching views never rewrites untouched content.</li>
+<li>Copying returns the original text, not its visual formatting.</li>
+</ul>
+</li>
+<li><strong>Keep components independent.</strong> No editor or highlighting runtime is needed for ordinary rendering.</li>
+<li><strong>Make the useful things delightful.</strong> Simplicity without austerity.</li>
+</ol>
+<blockquote>
+<p>Say no to what does not earn its place. Remove unnecessary complexity without sacrificing correctness, clarity, usability, accessibility, safety or performance.</p>
+<p>A little whimsy and delight are essential.</p>
+</blockquote>
+<h2>Native documents</h2>
+<p>The Mac app opens ordinary Markdown files, with native document windows, a rich-text editor and source editing. Your files remain portable.</p>
+<p><img src="DemoAssets/packdown-mac.png" alt="Packdown running on macOS, with its app and document icons in Finder"></p>
+<h2>A small progress checklist</h2>
+<ul>
+<li><input type="checkbox" disabled checked> Streaming parser with separate HTML renderer</li>
+<li><input type="checkbox" disabled checked> Browser editor and native Mac app</li>
+<li><input type="checkbox" disabled checked> Pretty and Raw JSON viewing</li>
+<li><input type="checkbox" disabled checked> Collapsible and resizable JSON previews</li>
+<li><input type="checkbox" disabled> Definition lists and subscript</li>
+<li><input type="checkbox" disabled> Rich image uploads and resizing</li>
+<li><input type="checkbox" disabled> Standalone Swift command-line renderer</li>
+</ul>
+<p>See the <a href="https://github.com/abhibeckert/packdown/blob/main/TODO.md">full roadmap</a> for the remaining work.</p>
+<hr>
+<h2>Rendering from Swift</h2>
+<p>The rendering API is intentionally small. The following example turns a Markdown document into HTML without involving the browser or editor:</p>
+<pre><code class="language-swift"><span class="packdown-code-line">import PackdownCore
+</span><span class="packdown-code-line">
+</span><span class="packdown-code-line">let markdown = <span class="packdown-code-string">&quot;# Hello, Packdown!&quot;</span>
+</span><span class="packdown-code-line">let html = MarkdownHTMLRenderer.render(markdown)
+</span></code></pre>
+<p>Use <code>MarkdownParser.stream</code> when you need to inspect syntax events directly, such as finding the first heading without parsing the rest of a document.</p>
+<h3>Try editing</h3>
+<p><a href="demo.html">Open the live editor</a> to edit this guide, switch between rich text and Markdown source, and watch the rendered result update. Packdown is an early prototype, distributed under the <a href="https://github.com/abhibeckert/packdown/blob/main/LICENSE">Zero-Clause BSD licence</a>.</p>
+<section class="footnotes" role="doc-endnotes">
+<ol>
+<li id="packdown-fn-1">
+<p>Syntax highlighting is provided by a separate Embedded Swift WASM module. The surrounding page opts in to loading it. <a href="#packdown-fnref-1" role="doc-backlink" aria-label="Back to reference 1">↩</a></p>
+</li>
+</ol>
+</section>
+    </main>
+    <script type="module" src="highlighter.js?v=46b18d7f05d1"></script>
 </body>
 </html>
